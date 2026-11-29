@@ -9,29 +9,33 @@ Test counts and preset results are the state at the end of the entry.
 ## 2026-11-29 — logging: cut the module and its tests down to the job it does
 
 The logging API and its tests had grown far past what a timestamped event log needs.
-`src/log.[ch]` went from 1354 to 407 lines and `tests/log/` from 1280 to 626 lines.
-What remains: `LOG_ERROR/WARN/INFO/DEBUG`, level filtering (runtime and compile-time),
-one mutex protecting sequence/timestamps/format buffers, stream, file and sink outputs,
-and `log_config_default` / `log_init` / `log_deinit` / `log_set_level` / `log_write`.
-SRS-F-07 (timestamped event log) and SRS-C-03 (clean under sanitizers and valgrind)
-are still covered.
+`src/log.[ch]` went from 1354 to 393 lines and `tests/log/` from 1280 to 650 lines.
+What remains: three macro calls — `LOG_ERROR(fmt, ...)`, `LOG_INFO(...)` and
+`LOG_DEBUG(...)` — that take only the message and embed file, function and line from
+the call site. A single `LogLevel_e` serves as both message severity and runtime
+threshold; one mutex protects sequence, timestamps and format buffers. Sinks are
+stream, file and optional callback. Public functions are `log_config_default`,
+`log_init`, `log_deinit`, `log_set_level` and `log_write`. SRS-F-07 (timestamped
+event log) and SRS-C-03 (clean under sanitizers and valgrind) are still covered.
+Per-level macros are stripped at build time without evaluating their arguments.
 
 Removed as unnecessary surface: public `log_vwrite` (variadic formatting stays private
-inside `log_write`), hex dumps, trace macros, thread names and IDs, colour, source-mode
-switches, the many per-field timestamp toggles, statistics, conversions and `log_flush`.
-`log_config_t` is now level, stream, file path, append flag and optional sink;
-`log_record_t` carries sequence, both clocks, type, file, line and message.
+inside `log_write`), `LOG_WARN`, the separate trace macros, hex dumps, thread names
+and IDs, colour, source-mode switches, per-field timestamp toggles, statistics,
+conversions and `log_flush`. `log_config_t` is level, stream, file path, append flag
+and optional sink; `log_record_t` carries sequence, both clocks, level, file, function,
+line and message.
 
-Tests are 5 + 1 + 2 instead of 16 + 2 + 3, and assert the same properties with far
-less setup: defaults and sequence reset, level filtering and all four types, both
+Tests are 6 + 1 + 2 instead of 16 + 2 + 3, and assert the same properties with far
+less setup: defaults and sequence reset, level filtering and all three macros, both
 clocks and source location, stream/file sinks and truncation, invalid arguments,
-release-build stripping, concurrent total/per-thread order, and causal ordering
-under concurrent level changes. `test_log_threads` uses a fixed-count ticker: a
-stop flag written outside a mutex reads as a Helgrind race even when atomic, while a
-plain `atomic_fetch_add` counter does not.
+release-build stripping, concurrent total/per-thread order, and causal ordering under
+concurrent level changes. `test_log_threads` uses a fixed-count ticker: a stop flag
+written outside a mutex reads as a Helgrind race even when atomic, while a plain
+`atomic_fetch_add` counter does not.
 
-Verification: all five presets pass 10/10 with no build warnings. Debug 0.32 s,
-asan 0.42 s, tsan 2.56 s, memcheck 8.95 s, helgrind 30.34 s.
+Verification: all five presets pass 10/10 with no build warnings. Debug 0.33 s,
+asan 0.37 s, tsan 2.46 s, memcheck 8.06 s, helgrind 27.30 s.
 
 ---
 

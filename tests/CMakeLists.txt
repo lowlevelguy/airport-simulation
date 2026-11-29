@@ -178,3 +178,69 @@ add_cmock_test(
 	LIBS
 		Threads::Threads
 )
+
+add_cmock_test(
+	NAME test_clock
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/clock/test_clock.c
+		${CMAKE_SOURCE_DIR}/src/clock.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	COMPILE_DEFS
+		BUILD_TESTING
+		ALARM_COUNT=4
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_clock_threads
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/clock/test_clock_threads.c
+		${CMAKE_SOURCE_DIR}/src/clock.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	COMPILE_DEFS
+		ALARM_COUNT=4
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_log
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log.c
+		${CMAKE_SOURCE_DIR}/src/log.c
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_log_release
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log_release.c
+		${CMAKE_SOURCE_DIR}/src/log.c
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	COMPILE_DEFS
+		LOG_BUILD_LEVEL=LOG_BUILD_LEVEL_RELEASE
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_log_threads
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log_threads.c
+		${CMAKE_SOURCE_DIR}/src/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	LIBS
+		Threads::Threads
+)
