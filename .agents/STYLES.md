@@ -206,6 +206,7 @@ Logged here as they arise. Each entry: rule, location, justification.
 | Rule                     | Location | Justification |
 |--------------------------|----------|---------------|
 | 17.3 (variadic `printf`) | debug print macro | Debug print macro wrapping libc `printf`; accepted for tooling, keep log level sane |
+| 14.4 (essentially Boolean) | intentional infinite loops | `while (1)` is the author's idiom for a deliberately non-terminating loop whose exit is an explicit `break` |
 | 21.1 (reserved identifiers) | `tests/queue/test_queue.c` (`__wrap_` / `__real_` prefixes) | Symbol names are dictated by GNU ld's `-Wl,--wrap=<symbol>`; the linker defines and redirects only these exact names |
 | §8 (vendor never modified) | *location* | *justification* |
 
