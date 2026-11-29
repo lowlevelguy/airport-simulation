@@ -30,7 +30,7 @@ float exponential_rand(float mean, float cap) {
 	assert(cap > 0);
 
 	double uniform = (float)(xorshift32() - 1) / (float)UINT32_MAX;
-	float exp = mean * log(1.0 - uniform);
+	float exp = -mean * log(1.0 - uniform);
 
 	if (exp > cap) {
 		return cap;
