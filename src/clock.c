@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <time.h>
 #include <pthread.h>
@@ -6,11 +7,19 @@
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
-#define REALTIME_NS_PER_TICK	(1e6 * SIMULATION_MS_PER_TICK \
+#define REALTIME_NS_PER_TICK	(SIMULATION_MS_PER_TICK * 1000000L \
 								/ REALTIME_TO_SIMULATION_MULTIPLIER)
+#ifndef ALARM_COUNT
 #define ALARM_COUNT				(64)
+#endif /* ALARM_COUNT */
 
 #define UNUSED(x)				((void)(x))
+
+#ifndef BUILD_TESTING
+#define STATIC static
+#else
+#define STATIC
+#endif
 
 
 /* Private types ---------------------------------------------------------------------------------*/
@@ -22,10 +31,10 @@ typedef struct {
 
 
 /* Private variables -----------------------------------------------------------------------------*/
-static pthread_t clk_thread;
+STATIC pthread_t clk_thread;
 
-static uint16_t tick_count = 0;
-static alarm_t alarms[ALARM_COUNT] = {0};
+STATIC _Atomic tick_t tick_count = 0;
+STATIC alarm_t alarms[ALARM_COUNT] = {0};
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -36,6 +45,7 @@ static alarm_t alarms[ALARM_COUNT] = {0};
  * @param params: unused
  * @return unused; NULL
  */
+/* Not STATIC; it is not exported to any test. */
 static void* clock_thread(void* params) {
 	UNUSED(params);
 	
@@ -46,7 +56,7 @@ static void* clock_thread(void* params) {
 
 
 	while (true) {
-		tick_count++;
+		(void)atomic_fetch_add_explicit(&tick_count, 1u, memory_order_relaxed);
 	
 		for (int i = 0; i < ALARM_COUNT; i++) {
 			pthread_mutex_lock(&alarms[i].mutex);
@@ -109,5 +119,5 @@ clock_status_e clock_set_alarm(tick_t duration) {
 }
 
 tick_t clock_get_tick_count(void) {
-	return tick_count;
+	return atomic_load_explicit(&tick_count, memory_order_relaxed);
 }
