@@ -66,3 +66,16 @@ extern stage_t departure_security_stage;
  * @brief Initialises all airport stages.
  */
 void stages_init(void);
+
+#ifdef BUILD_TESTING
+/* Test-only accessors ---------------------------------------------------------------------------*/
+/**
+ * @brief Exposes the private router policies (declared STATIC) to unit tests.
+ */
+router_status_e (*stage_router_policy_first_non_full_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
+router_status_e (*stage_router_policy_least_populated_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
+router_status_e (*stage_router_policy_least_expected_serving_time_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
+#endif /* BUILD_TESTING */

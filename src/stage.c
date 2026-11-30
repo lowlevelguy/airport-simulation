@@ -10,13 +10,19 @@
 
 #define UNUSED(x)		((void)(x))
 
+#ifndef BUILD_TESTING
+#define STATIC static
+#else
+#define STATIC
+#endif
+
 
 /* Private variables -----------------------------------------------------------------------------*/
-static lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
+STATIC lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
 	departure_passport_lanes[STAGE_DEPARTURE_PASSPORT_LANE_COUNT],
 	departure_security_lanes[STAGE_DEPARTURE_SECURITY_LANE_COUNT];
 
-static passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
+STATIC passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
 	departure_passport_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE],
 	departure_security_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE];
 
@@ -25,7 +31,7 @@ static passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
 /**
  * @brief Routes to the first lane it finds that's not full.
  */
-static router_status_e router_policy_first_non_full_lane(stage_t* stage,
+STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -58,7 +64,7 @@ static router_status_e router_policy_first_non_full_lane(stage_t* stage,
  *
  * @todo thread-safe routing OR fallback when pushing to least populated fails
  */
-static router_status_e router_policy_least_populated_lane(stage_t* stage,
+STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -96,7 +102,7 @@ static router_status_e router_policy_least_populated_lane(stage_t* stage,
  *
  * @todo thread-safe routing OR fallback when pushing to least time fails
  */
-static router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
+STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -174,3 +180,31 @@ void stages_init(void) {
 				sizeof(passenger_t), LANE_SIZE);
 	}
 }
+
+
+#ifdef BUILD_TESTING
+/* Test-only accessors ---------------------------------------------------------------------------*/
+/**
+ * @brief Returns the first-non-full routing policy for unit tests.
+ */
+router_status_e (*stage_router_policy_first_non_full_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params) {
+	return router_policy_first_non_full_lane;
+}
+
+/**
+ * @brief Returns the least-populated routing policy for unit tests.
+ */
+router_status_e (*stage_router_policy_least_populated_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params) {
+	return router_policy_least_populated_lane;
+}
+
+/**
+ * @brief Returns the least-expected-serving-time routing policy for unit tests.
+ */
+router_status_e (*stage_router_policy_least_expected_serving_time_lane(void))(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params) {
+	return router_policy_least_expected_serving_time_lane;
+}
+#endif /* BUILD_TESTING */
