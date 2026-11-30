@@ -68,14 +68,15 @@ extern stage_t departure_security_stage;
 void stages_init(void);
 
 #ifdef BUILD_TESTING
-/* Test-only accessors ---------------------------------------------------------------------------*/
+/* Test-only symbols -----------------------------------------------------------------------------*/
 /**
- * @brief Exposes the private router policies (declared STATIC) to unit tests.
+ * @brief Router policies defined as STATIC in src/stage.c; exposed to unit
+ * tests via the STATIC trick.
  */
-router_status_e (*stage_router_policy_first_non_full_lane(void))(stage_t* stage,
+router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params);
-router_status_e (*stage_router_policy_least_populated_lane(void))(stage_t* stage,
+router_status_e router_policy_least_populated_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params);
-router_status_e (*stage_router_policy_least_expected_serving_time_lane(void))(stage_t* stage,
+router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params);
 #endif /* BUILD_TESTING */

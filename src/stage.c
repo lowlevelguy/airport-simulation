@@ -93,7 +93,7 @@ STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 	}
 
 	return (queue_push(&stage->lanes[least_populated_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_FULL)
+				sizeof(passenger_t)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
 }
 
@@ -139,7 +139,7 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 	}
 
 	return (queue_push(&stage->lanes[least_time_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_FULL)
+				sizeof(passenger_t)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
 }
 
@@ -181,30 +181,3 @@ void stages_init(void) {
 	}
 }
 
-
-#ifdef BUILD_TESTING
-/* Test-only accessors ---------------------------------------------------------------------------*/
-/**
- * @brief Returns the first-non-full routing policy for unit tests.
- */
-router_status_e (*stage_router_policy_first_non_full_lane(void))(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params) {
-	return router_policy_first_non_full_lane;
-}
-
-/**
- * @brief Returns the least-populated routing policy for unit tests.
- */
-router_status_e (*stage_router_policy_least_populated_lane(void))(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params) {
-	return router_policy_least_populated_lane;
-}
-
-/**
- * @brief Returns the least-expected-serving-time routing policy for unit tests.
- */
-router_status_e (*stage_router_policy_least_expected_serving_time_lane(void))(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params) {
-	return router_policy_least_expected_serving_time_lane;
-}
-#endif /* BUILD_TESTING */
