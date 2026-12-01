@@ -49,7 +49,7 @@ STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
 	}
 
-	for (int i = lanes_start_idx; i < lanes_end_idx; i++) {
+	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
 		if (queue_push(&stage->lanes[i].queue, passenger, sizeof(passenger_t)) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
@@ -85,7 +85,7 @@ STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 	// Find least populated lane
 	uint8_t least_populated_idx = lanes_start_idx,
 			least_populated_size = stage->lanes[lanes_start_idx].queue.size;
-	for (int i = lanes_start_idx + 1; i < lanes_end_idx; i++) {
+	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
 		if (stage->lanes[i].queue.size < least_populated_size) {
 			least_populated_idx = i;
 			least_populated_size = stage->lanes[i].queue.size;
@@ -126,16 +126,19 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 	uint8_t least_time_idx = lanes_start_idx;
 	float least_time_val = stage->lanes[lanes_start_idx].expected_serving_time *
 		stage->lanes[lanes_start_idx].queue.size -
-		(now - stage->lanes[lanes_start_idx].last_served_tick);
+		(float)(now - stage->lanes[lanes_start_idx].last_served_tick);
 
-	for (int i = lanes_start_idx + 1; i < lanes_end_idx; i++) {
-		if (stage->lanes[i].expected_serving_time * stage->lanes[i].queue.size -
-				(now - stage->lanes[i].last_served_tick)) {
+	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
+		// Snapshot the queue size: routing is not thread-safe yet, but a torn read of
+		// the depth must not be possible mid-comparison
+		const uint8_t lane_size = stage->lanes[i].queue.size;
+		const float lane_time_val = stage->lanes[i].expected_serving_time * lane_size -
+			(float)(now - stage->lanes[i].last_served_tick);
+
+		if (lane_time_val < least_time_val) {
 			least_time_idx = i;
-			least_time_val = stage->lanes[i].expected_serving_time * stage->lanes[i].queue.size -
-				(now - stage->lanes[i].last_served_tick);
+			least_time_val = lane_time_val;
 		}
-
 	}
 
 	return (queue_push(&stage->lanes[least_time_idx].queue, passenger,

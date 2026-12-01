@@ -36,6 +36,7 @@ static void stage_fixture_init(void) {
         // compile-time literals), so the fixture writes it through a cast
         fixture.stage.lanes = fixture.lanes;
         *((uint8_t*)&fixture.stage.lane_count) = TEST_LANE_COUNT;
+        fixture.stage.router = NULL;
 
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
                 queue_init(&fixture.lanes[i].queue, &fixture.buffers[i][0],
@@ -50,6 +51,15 @@ static void stage_fixture_init(void) {
 
         passenger.id = PASSENGER_ID;
         passenger.flight = &flight;
+}
+
+/**
+ * @brief Releases the queues built by stage_fixture_init().
+ */
+static void stage_fixture_deinit(void) {
+        for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
+                queue_deinit(&fixture.lanes[i].queue);
+        }
 }
 
 /**
