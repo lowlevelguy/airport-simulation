@@ -29,7 +29,9 @@ static passenger_t passenger;
  * @brief Builds a three-lane stage with freshly initialised queues.
  *
  * @note Mirrors the layout of the exported stages in src/stage.c: a lane array
- * over static per-lane buffers. The router pointer is set by each test.
+ * over static per-lane buffers. Each test calls one of the router policies
+ * directly, exercising them through the STATIC trick rather than via the
+ * exported stages' router pointers.
  */
 static void stage_fixture_init(void) {
         // stage_t::lane_count is const-qualified (production stages are
@@ -84,24 +86,24 @@ static void fill_lane(uint8_t lane_idx, uint8_t depth) {
  * scope is full.
  */
 void test_router_first_non_full_joins_lowest_index_lane_with_capacity(void) {
-        stage_fixture_init();
-        fixture.stage.router = router_policy_first_non_full_lane;
+        router_status_e (*router)(stage_t*, const passenger_t*, const router_params_t*) =
+                        router_policy_first_non_full_lane;
 
         // Default parameters: route across all lanes; lane 0 takes the passenger
-        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, fixture.stage.router(&fixture.stage, &passenger, NULL));
+        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[0].queue.size);
         TEST_ASSERT_EQUAL_UINT8(0u, fixture.lanes[1].queue.size);
 
         // Lane 0 full -> lane 1 takes the passenger
         fill_lane(0u, LANE_CAPACITY);
-        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, fixture.stage.router(&fixture.stage, &passenger, NULL));
+        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[1].queue.size);
 
         // Every lane full -> nothing is routed
         fill_lane(1u, LANE_CAPACITY);
         fill_lane(2u, LANE_CAPACITY);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
-                        fixture.stage.router(&fixture.stage, &passenger, NULL));
+                        router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(LANE_CAPACITY, fixture.lanes[2].queue.size);
 }
 
@@ -112,14 +114,14 @@ void test_router_first_non_full_joins_lowest_index_lane_with_capacity(void) {
  * room.
  */
 void test_router_least_populated_joins_shortest_line_in_group(void) {
-        stage_fixture_init();
-        fixture.stage.router = router_policy_least_populated_lane;
+        router_status_e (*router)(stage_t*, const passenger_t*, const router_params_t*) =
+                        router_policy_least_populated_lane;
 
         fill_lane(0u, 3u);
         fill_lane(1u, 1u);
 
         // Default parameters: lane 2 is the shortest line
-        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, fixture.stage.router(&fixture.stage, &passenger, NULL));
+        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[2].queue.size);
 
         // Restricted to lanes 0 and 1: lane 1 is the shortest line of the group
@@ -128,7 +130,7 @@ void test_router_least_populated_joins_shortest_line_in_group(void) {
                 .lane_group_size = 2u,
         };
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK,
-                        fixture.stage.router(&fixture.stage, &passenger, &params));
+                        router(&fixture.stage, &passenger, &params));
         TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[1].queue.size);
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[2].queue.size);
 
@@ -136,7 +138,7 @@ void test_router_least_populated_joins_shortest_line_in_group(void) {
         fill_lane(0u, 1u);
         fill_lane(1u, 2u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
-                        fixture.stage.router(&fixture.stage, &passenger, &params));
+                        router(&fixture.stage, &passenger, &params));
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[2].queue.size);
 }
 
@@ -147,8 +149,8 @@ void test_router_least_populated_joins_shortest_line_in_group(void) {
  * parameter, and rejects a full group.
  */
 void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
-        stage_fixture_init();
-        fixture.stage.router = router_policy_least_expected_serving_time_lane;
+        router_status_e (*router)(stage_t*, const passenger_t*, const router_params_t*) =
+                        router_policy_least_expected_serving_time_lane;
 
         // Remaining service at tick 10 (last served at tick 9 on every lane):
         //   lane 0: 2.0 s/passenger x 5 waiting - 1 tick elapsed = 9.0 s
@@ -167,7 +169,7 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
         // Lane 1 wins despite having the second-longest line; the clock is
         // read once per routing call
         clock_get_tick_count_ExpectAndReturn(10u);
-        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, fixture.stage.router(&fixture.stage, &passenger, NULL));
+        TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(4u, fixture.lanes[1].queue.size);
         TEST_ASSERT_EQUAL_UINT8(5u, fixture.lanes[0].queue.size);
         TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[2].queue.size);
@@ -180,7 +182,7 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
         };
         clock_get_tick_count_ExpectAndReturn(10u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK,
-                        fixture.stage.router(&fixture.stage, &passenger, &params));
+                        router(&fixture.stage, &passenger, &params));
         TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[0].queue.size);
         TEST_ASSERT_EQUAL_UINT8(4u, fixture.lanes[1].queue.size);
 
@@ -188,15 +190,19 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
         fill_lane(0u, 2u);
         clock_get_tick_count_ExpectAndReturn(10u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
-                        fixture.stage.router(&fixture.stage, &passenger, &params));
+                        router(&fixture.stage, &passenger, &params));
         TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[2].queue.size);
 }
 
 
 /* Unity harness -------------------------------------------------------------*/
-void setUp(void) {}
+void setUp(void) {
+	stage_fixture_init();
+}
 
-void tearDown(void) {}
+void tearDown(void) {
+	stage_fixture_deinit();
+}
 
 int main(void) {
         UNITY_BEGIN();

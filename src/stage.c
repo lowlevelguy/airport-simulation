@@ -44,6 +44,7 @@ STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
@@ -77,6 +78,7 @@ STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
@@ -115,6 +117,7 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
