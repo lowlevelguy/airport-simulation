@@ -10,13 +10,19 @@
 
 #define UNUSED(x)		((void)(x))
 
+#ifndef BUILD_TESTING
+#define STATIC static
+#else
+#define STATIC
+#endif
+
 
 /* Private variables -----------------------------------------------------------------------------*/
-static lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
+STATIC lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
 	departure_passport_lanes[STAGE_DEPARTURE_PASSPORT_LANE_COUNT],
 	departure_security_lanes[STAGE_DEPARTURE_SECURITY_LANE_COUNT];
 
-static passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
+STATIC passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
 	departure_passport_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE],
 	departure_security_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE];
 
@@ -25,7 +31,7 @@ static passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
 /**
  * @brief Routes to the first lane it finds that's not full.
  */
-static router_status_e router_policy_first_non_full_lane(stage_t* stage,
+STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -38,12 +44,13 @@ static router_status_e router_policy_first_non_full_lane(stage_t* stage,
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
 	}
 
-	for (int i = lanes_start_idx; i < lanes_end_idx; i++) {
+	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
 		if (queue_push(&stage->lanes[i].queue, passenger, sizeof(passenger_t)) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
@@ -58,7 +65,7 @@ static router_status_e router_policy_first_non_full_lane(stage_t* stage,
  *
  * @todo thread-safe routing OR fallback when pushing to least populated fails
  */
-static router_status_e router_policy_least_populated_lane(stage_t* stage,
+STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -71,6 +78,7 @@ static router_status_e router_policy_least_populated_lane(stage_t* stage,
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
@@ -79,7 +87,7 @@ static router_status_e router_policy_least_populated_lane(stage_t* stage,
 	// Find least populated lane
 	uint8_t least_populated_idx = lanes_start_idx,
 			least_populated_size = stage->lanes[lanes_start_idx].queue.size;
-	for (int i = lanes_start_idx + 1; i < lanes_end_idx; i++) {
+	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
 		if (stage->lanes[i].queue.size < least_populated_size) {
 			least_populated_idx = i;
 			least_populated_size = stage->lanes[i].queue.size;
@@ -87,7 +95,7 @@ static router_status_e router_policy_least_populated_lane(stage_t* stage,
 	}
 
 	return (queue_push(&stage->lanes[least_populated_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_FULL)
+				sizeof(passenger_t)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
 }
 
@@ -96,7 +104,7 @@ static router_status_e router_policy_least_populated_lane(stage_t* stage,
  *
  * @todo thread-safe routing OR fallback when pushing to least time fails
  */
-static router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
+STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
 	assert(stage != NULL);
 	assert(passenger != NULL);
@@ -109,6 +117,7 @@ static router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
+		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
 		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
@@ -120,20 +129,23 @@ static router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 	uint8_t least_time_idx = lanes_start_idx;
 	float least_time_val = stage->lanes[lanes_start_idx].expected_serving_time *
 		stage->lanes[lanes_start_idx].queue.size -
-		(now - stage->lanes[lanes_start_idx].last_served_tick);
+		(float)(now - stage->lanes[lanes_start_idx].last_served_tick);
 
-	for (int i = lanes_start_idx + 1; i < lanes_end_idx; i++) {
-		if (stage->lanes[i].expected_serving_time * stage->lanes[i].queue.size -
-				(now - stage->lanes[i].last_served_tick)) {
+	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
+		// Snapshot the queue size: routing is not thread-safe yet, but a torn read of
+		// the depth must not be possible mid-comparison
+		const uint8_t lane_size = stage->lanes[i].queue.size;
+		const float lane_time_val = stage->lanes[i].expected_serving_time * lane_size -
+			(float)(now - stage->lanes[i].last_served_tick);
+
+		if (lane_time_val < least_time_val) {
 			least_time_idx = i;
-			least_time_val = stage->lanes[i].expected_serving_time * stage->lanes[i].queue.size -
-				(now - stage->lanes[i].last_served_tick);
+			least_time_val = lane_time_val;
 		}
-
 	}
 
 	return (queue_push(&stage->lanes[least_time_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_FULL)
+				sizeof(passenger_t)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
 }
 
@@ -174,3 +186,4 @@ void stages_init(void) {
 				sizeof(passenger_t), LANE_SIZE);
 	}
 }
+

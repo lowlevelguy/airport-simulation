@@ -244,3 +244,20 @@ add_cmock_test(
 	LIBS
 		Threads::Threads
 )
+
+
+add_cmock_test(
+	NAME test_router_policies
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
+		${CMAKE_SOURCE_DIR}/src/stage.c
+		${CMAKE_SOURCE_DIR}/src/queue.c
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+)
