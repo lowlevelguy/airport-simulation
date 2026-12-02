@@ -2,6 +2,13 @@
 
 Status: planning only. The GUI is built after the iteration 1 stage module lands on `master`. Items marked *proposed* are not agreed yet, and the open items in section 8 are undecided.
 
+**Scope.** This plan covers the whole GUI subsystem, which has two components joined by a socket:
+
+- the **front end**: the Raylib program that draws the airport;
+- the **telemetry thread**: the back-end thread that observes the simulation and talks to the front end.
+
+The telemetry thread lives in the back end's code, but it exists only to serve the GUI, so it is planned here. Its interface to the rest of the back end is the observation interface (section 7).
+
 ## 1. Process
 
 The GUI does not follow ASPICE. It uses a game-development process: a lightweight design document (this plan), a prototype, a vertical slice, then production and polish, with a short playtest after each stage.
@@ -60,7 +67,7 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 ## 6. Back-end contract
 
-The front end and the back end communicate over a UNIX domain stream socket (`SOCK_STREAM`, ordered and reliable). The two ends are two threads or processes talking through the socket; "server" and "client" are avoided because the back end pushes.
+The front end and the telemetry thread communicate over a UNIX domain stream socket (`SOCK_STREAM`, ordered and reliable). "Server" and "client" are avoided because the telemetry thread pushes.
 
 ### 6.1 Format
 
@@ -87,9 +94,18 @@ The back end pushes. The front end is silent after a hello message that carries 
 
 Control messages (pause, speed change) are not part of the first version. The protocol can carry them later in the front-end-to-back-end direction.
 
-## 7. Back-end observation interface
+## 7. Telemetry thread and observation interface
 
-The back end exposes a read-only observation point, so the sender thread never reaches into stage internals: a way to read the full state, and the event feed that fills the ring buffer. Its header is reviewed and merged into `master` before the GUI starts using it.
+**Telemetry thread (back-end side).** It owns the socket and everything on the back end's side of section 6:
+
+- accepting the front end's connection and reading its hello;
+- draining the ring buffer onto the socket;
+- building and sending the full state, on connect, after an overflow and periodically;
+- sending the heartbeat on its own real-time timer.
+
+It is one thread (proposed), waiting on the ring with a timeout equal to the heartbeat period, so a single wait covers both the events and the heartbeat. It only reads simulation state and never blocks a simulation thread.
+
+**Observation interface.** The boundary between the core and the telemetry thread: a read-only way to read the full state, and the event feed that fills the ring buffer. The core posts events through it and the telemetry thread never reaches into stage internals. Its header is reviewed and merged into `master` before the GUI starts using it, and its place in the back end's architecture is then described in the SAD.
 
 ## 8. Risks and open items
 
