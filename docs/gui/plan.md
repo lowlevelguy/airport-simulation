@@ -7,6 +7,8 @@ Status: planning only. The GUI is built after the iteration 1 stage module lands
 - the **front end**: the program that draws the airport (detailed in [the frontend plan](frontend-plan.md));
 - the **telemetry thread**: the back-end thread that observes the simulation and talks to the front end.
 
+**The front end is a separate executable, built from its own CMake target, and runs as a separate process from the back end.** The two share no code or memory: only the socket and the protocol header (section 6.1) tie them together. Only the front end links the graphics library, so the back end builds and runs without it. The telemetry thread, by contrast, is a thread inside the back-end executable.
+
 The telemetry thread lives in the back end's code, but it exists only to serve the GUI, so it is planned here. Its interface to the rest of the back end is the observation interface (section 7).
 
 ## 1. Process
@@ -61,6 +63,7 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 - Graphics library: **Raylib (`6.2`) in C11**, isolated behind a thin pointer-based `gfx_backend` wrapper (see [the frontend plan §2](frontend-plan.md#2-graphics-library-decision)).
 - Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via a `RenderTexture2D` with `TEXTURE_FILTER_POINT` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
+- Executables: the back end and the front end are two separate executables (separate CMake targets, separate processes). The front end target is optional in the build, so back-end builds, tests and sanitizer runs never need the graphics library.
 - Front-end threads: the rendering loop on the main thread (Raylib/OpenGL requires this), and one communication thread that applies the stream from the back end to the model of the airport. The render loop copies a snapshot of the model under a mutex once per frame.
 - The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.
 - Dependencies on the back end: the observation interface and event feed (section 6), stable run-unique passenger and flight IDs so that sprites can be tracked, and the simulated clock speed (default 80 times real time).

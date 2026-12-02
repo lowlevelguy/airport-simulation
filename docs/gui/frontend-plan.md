@@ -1,6 +1,6 @@
 # AI Smart Airport: Detailed Frontend Plan
 
-Status: detailed design for the front-end ("game"-like) executable, building upon [the broad GUI plan](plan.md).
+Status: detailed design for the front-end ("game"-like) executable, building upon [the broad GUI plan](plan.md). The front end is a **separate executable with its own CMake target, running as a separate process from the back end**; it shares only the socket and the protocol header with it.
 
 **Scope.** This document covers **only the front-end UI, rendering, art, UX, and client-side C architecture**. The back-end telemetry thread, front-end listening thread, socket transport, and binary wire protocol are **excluded**; the front end treats the local mutex-protected airport model populated by the communication layer as an external read-only input.
 
@@ -323,6 +323,7 @@ bool gui_model_read_snapshot(gui_snapshot_t *out_snapshot);
 
 - All frontend files under `src/gui/` follow `.agents/STYLES.md` (C11, tabs, K&R braces, 100-column limit, `STATIC`, Doxygen on every function, British English comments, adopted MISRA C:2012 subset).
 - Animation pools are compile-time fixed arrays (`MAX_PAX = 240`, `MAX_GHOSTS = 128`, `MAX_WALKERS = 64`, `MAX_BANNERS = 8`) with `_Static_assert` bounds checks.
+- The GUI is its own executable target (name to be chosen, for example `airport_gui`), separate from the back-end executable. Only this target compiles `src/gui/` and links Raylib; the back-end target neither links it nor depends on it.
 - CMake guards the GUI executable behind `option(BUILD_GUI "Build the Raylib GUI front end" OFF)` (or dedicated preset) so headless back-end unit tests and CI sanitizer runs stay fast and self-contained.
 
 ---
