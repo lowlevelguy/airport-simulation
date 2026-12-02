@@ -4,7 +4,7 @@ Status: planning only. The GUI is built after the iteration 1 stage module lands
 
 **Scope.** This plan covers the whole GUI subsystem, which has two components joined by a socket:
 
-- the **front end**: the Raylib program that draws the airport;
+- the **front end**: the program that draws the airport;
 - the **telemetry thread**: the back-end thread that observes the simulation and talks to the front end.
 
 The telemetry thread lives in the back end's code, but it exists only to serve the GUI, so it is planned here. Its interface to the rest of the back end is the observation interface (section 7).
@@ -15,7 +15,7 @@ The GUI does not follow ASPICE. It uses a game-development process: a lightweigh
 
 | Stage | Goal | Done when |
 | --- | --- | --- |
-| Prototype | Prove the pipeline from back end to screen | A Raylib window shows rectangles for the passengers of one flight moving through the stages, fed over the socket |
+| Prototype | Prove the pipeline from back end to screen | A window shows rectangles for the passengers of one flight moving through the stages, fed over the socket |
 | Vertical slice | One flight looks like the final game | The global view and one interior view (the check-in hall, proposed) use real sprites, animation and the HUD for one flight end to end |
 | Production | The full game | Every view, up to 4 flights, every HUD element and every asset |
 | Polish | Make it feel good | Animation tuning, bug fixing, complete asset register |
@@ -60,8 +60,8 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 ## 5. Technical notes
 
-- Raylib in C is the candidate. The front end is a separate component from the back end.
-- Front-end threads: the rendering loop on the main thread, as Raylib expects, and one communication thread that applies the stream from the back end to the model of the airport. The render loop reads the model under a mutex.
+- Graphics library: not decided. Raylib in C is the leading candidate. The plan avoids depending on it, and the choice is made before the prototype. The front end is a separate component from the back end.
+- Front-end threads: the rendering loop on the main thread (windowing libraries generally require this, Raylib included), and one communication thread that applies the stream from the back end to the model of the airport. The render loop reads the model under a mutex.
 - The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.
 - Dependencies on the back end: the observation interface and event feed (section 6), stable run-unique passenger and flight IDs so that sprites can be tracked, and the simulated clock speed (default 80 times real time).
 
@@ -115,6 +115,7 @@ It is one thread (proposed), waiting on the ring with a timeout equal to the hea
 - **Missed and sent-back passengers:** how they are shown depends on the send-back decision in the back end.
 - **Screen layout:** virtual resolution and its scale factor, and how up to 240 sprites queue legibly.
 - **Assets:** which need custom drawing, decided after the asset search.
+- **Graphics library:** Raylib is the candidate, not the decision. Criteria to settle it: C support, integer-scaled pixel-art rendering, and how its threading rules fit the front-end threads in section 5.
 - **Frame rate** target.
 - **Controls** such as pause or speed change: not in the first version.
 - **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to gaps.
