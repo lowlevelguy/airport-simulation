@@ -1,0 +1,104 @@
+# AI Smart Airport: GUI Plan
+
+Status: planning only. The GUI is built after the iteration 1 stage module lands on `master`. Items marked *proposed* are not agreed yet, and the open items in section 8 are undecided.
+
+## 1. Process
+
+The GUI does not follow ASPICE. It uses a game-development process: a lightweight design document (this plan), a prototype, a vertical slice, then production and polish, with a short playtest after each stage.
+
+| Stage | Goal | Done when |
+| --- | --- | --- |
+| Prototype | Prove the pipeline from back end to screen | A Raylib window shows rectangles for the passengers of one flight moving through the stages, fed over the socket |
+| Vertical slice | One flight looks like the final game | The global view and one interior view (the check-in hall, proposed) use real sprites, animation and the HUD for one flight end to end |
+| Production | The full game | Every view, up to 4 flights, every HUD element and every asset |
+| Polish | Make it feel good | Animation tuning, bug fixing, complete asset register |
+
+Playtest after each stage: team members watch a run, then list what is unclear, ugly or wrong. The rectangles prototype is the fallback if time runs short.
+
+**Branching.** Work happens on the `gui` branch, which starts from `master` and only picks up changes by merging `master` in. Work that the GUI needs from the back end (the observation interface, section 6) lands on `master` first, once reviewed.
+
+## 2. Pitch and pillars
+
+**Pitch:** a 2D management-simulation view of an airport, in the manner of a building-based world map with contextual interior views, with Game Dev Tycoon as a structural reference. The player watches a pixel-art airport run: passengers queue at check-in, passport control, security and the gate, and a HUD shows who makes the flight and who misses it.
+
+**Pillars:**
+
+- **Readable at a glance:** queues, deadlines and missed passengers are visible without explanation, whichever view is open.
+- **8-bit charm:** a consistent 8-bit 2D sprite look with a small shared palette.
+- **Honest:** the scene shows the true back-end state. Nothing is shown that the back end did not report.
+
+The first version is read-only: it observes the back end and does not control the simulation.
+
+## 3. Views
+
+The front end has one global view and one interior view per stage. A persistent HUD is drawn over all of them.
+
+| View | What it shows |
+| --- | --- |
+| Global view | The airport as a building-based map, one building per stage, used to choose the interior view. Each building carries status indicators (queue length, deadline alerts) so nothing important is hidden while another view is open. |
+| Check-in hall | Up to 12 counters, 3 per flight, with the passenger waiting line of each flight |
+| Passport control | 6 booths shared by all flights, with the common line |
+| Security | 4 lanes shared by all flights, with the common line |
+| Gate area | Up to 4 gate waiting areas with their seated passengers, and one boarding lane per flight with its line |
+
+**Persistent HUD:** simulation clock; flight cards (identifier, scheduled departure, countdown, registered passengers N, boarded and missed counts); banners for check-in opens and closes, boarding opens and gate closes.
+
+Every view is a projection of one model of the whole airport (section 6). Choosing a view changes only what is drawn, never what the front end receives.
+
+## 4. Art and assets
+
+- Style: 8-bit 2D, one shared palette. Passengers and counters are 16 by 16 pixel sprites scaled by an integer factor. The global view needs a second, larger tile scale for buildings (proposed), in the same palette.
+- Public assets first (for example from OpenGameArt, itch.io or Kenney), with a licence that permits our use. Custom assets only where no suitable public asset exists, drawn by the team at the same size and palette.
+- Asset register: a file listing source, author and licence of every asset. An asset is recorded before it is used.
+
+## 5. Technical notes
+
+- Raylib in C is the candidate. The front end is a separate component from the back end.
+- Front-end threads: the rendering loop on the main thread, as Raylib expects, and one communication thread that applies the stream from the back end to the model of the airport. The render loop reads the model under a mutex.
+- The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.
+- Dependencies on the back end: the observation interface and event feed (section 6), stable run-unique passenger and flight IDs so that sprites can be tracked, and the simulated clock speed (default 80 times real time).
+
+## 6. Back-end contract
+
+The front end and the back end communicate over a UNIX domain stream socket (`SOCK_STREAM`, ordered and reliable). The two ends are two threads or processes talking through the socket; "server" and "client" are avoided because the back end pushes.
+
+### 6.1 Format
+
+- Strictly binary. No text formats.
+- Every message starts with a small fixed header: a magic byte, a message type and a payload length.
+- All integers are fixed-width and little-endian, since both ends run on the same machine.
+- Every structure has an explicit layout, so it never depends on compiler padding.
+- The contract lives in one header included by both sides, so a mismatch fails at compile time.
+
+### 6.2 Model of communication
+
+The back end pushes. The front end is silent after a hello message that carries the protocol version. There are no subscriptions: the front end tracks the whole airport whichever view is open, and the cost is small (at most 240 passengers plus lanes and flights).
+
+| Message | Direction | Purpose |
+| --- | --- | --- |
+| Hello | Front end to back end | Protocol version handshake |
+| State change | Back end to front end | One event per state change, with a sequence number and the tick |
+| Full state | Back end to front end | The complete state, sent on connect, after an overflow, and periodically (proposed: about once per second). The front end replaces its model with it |
+| Heartbeat | Back end to front end | Sent by the sender thread on its own real-time timer (proposed: about 100 ms), carrying the current tick |
+
+**Failure detection.** A closed socket is detected immediately. Three missed heartbeats mean the back end is hung. Heartbeats with a tick that does not advance mean the simulation clock has stalled. Between heartbeats the front end extrapolates time from the last tick and the simulation speed.
+
+**Back-end side.** The simulation threads push events into an overwriting ring buffer without blocking, so the timing of the simulation never depends on the front end. One sender thread drains the ring onto the socket. If the front end stalls and the ring fills, the oldest entries are overwritten. The front end detects the gap from the sequence numbers, and waits for the next full state before trusting its model again. The periodic full state also corrects any drift.
+
+Control messages (pause, speed change) are not part of the first version. The protocol can carry them later in the front-end-to-back-end direction.
+
+## 7. Back-end observation interface
+
+The back end exposes a read-only observation point, so the sender thread never reaches into stage internals: a way to read the full state, and the event feed that fills the ring buffer. Its header is reviewed and merged into `master` before the GUI starts using it.
+
+## 8. Risks and open items
+
+- **Inter-stage transitions.** A fixed delay in simulation time between stages is being considered. Not decided. Related: how passengers cross between views (a walk on the global map, or a cut), and what the "honest" pillar allows for movement between stages, since a stage can last a quarter of a second of real time at 80 times speed.
+- **Message and event list:** the header layout, the message types, the state-change events and the layout of the full state are still to be defined.
+- **Overflow policy details:** the ring buffer size, and the periods of the heartbeat and the full state.
+- **Missed and sent-back passengers:** how they are shown depends on the send-back decision in the back end.
+- **Screen layout:** virtual resolution and its scale factor, and how up to 240 sprites queue legibly.
+- **Assets:** which need custom drawing, decided after the asset search.
+- **Frame rate** target.
+- **Controls** such as pause or speed change: not in the first version.
+- **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to gaps.
