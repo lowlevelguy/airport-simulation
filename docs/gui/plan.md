@@ -4,7 +4,7 @@ Status: planning only. The GUI is built after the iteration 1 stage module lands
 
 **Scope.** This plan covers the whole GUI subsystem, which has two components joined by a socket:
 
-- the **front end**: the program that draws the airport;
+- the **front end**: the program that draws the airport (detailed in [the frontend plan](frontend-plan.md));
 - the **telemetry thread**: the back-end thread that observes the simulation and talks to the front end.
 
 The telemetry thread lives in the back end's code, but it exists only to serve the GUI, so it is planned here. Its interface to the rest of the back end is the observation interface (section 7).
@@ -54,14 +54,14 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 ## 4. Art and assets
 
-- Style: 8-bit 2D, one shared palette. Passengers and counters are 16 by 16 pixel sprites scaled by an integer factor. The global view needs a second, larger tile scale for buildings (proposed), in the same palette.
-- Public assets first (for example from OpenGameArt, itch.io or Kenney), with a licence that permits our use. Custom assets only where no suitable public asset exists, drawn by the team at the same size and palette.
-- Asset register: a file listing source, author and licence of every asset. An asset is recorded before it is used.
+- Style: 8-bit 2D, one shared palette (`#3f2631` outline, `16 x 16` native grid). Sourced from Kenney's CC0 1.0 `Tiny` series (`Tiny City`, `Tiny Factory`, `Tiny Town`, `Tiny Ski`) plus matching Kenney pixel UI/cursor/font packs; see [the frontend plan §3](frontend-plan.md#3-visual-style-sprite-sourcing-and-missing-asset-rules) for the palette, missing-sprite list, and style-matching authoring rules.
+- Asset register: `assets/ASSETS.md` lists source, author and licence of every asset before it is used.
 
 ## 5. Technical notes
 
-- Graphics library: not decided. Raylib in C is the leading candidate. The plan avoids depending on it, and the choice is made before the prototype. The front end is a separate component from the back end.
-- Front-end threads: the rendering loop on the main thread (windowing libraries generally require this, Raylib included), and one communication thread that applies the stream from the back end to the model of the airport. The render loop reads the model under a mutex.
+- Graphics library: **Raylib (`6.2`) in C11**, isolated behind a thin pointer-based `gfx_backend` wrapper (see [the frontend plan §2](frontend-plan.md#2-graphics-library-decision)).
+- Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via a `RenderTexture2D` with `TEXTURE_FILTER_POINT` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
+- Front-end threads: the rendering loop on the main thread (Raylib/OpenGL requires this), and one communication thread that applies the stream from the back end to the model of the airport. The render loop copies a snapshot of the model under a mutex once per frame.
 - The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.
 - Dependencies on the back end: the observation interface and event feed (section 6), stable run-unique passenger and flight IDs so that sprites can be tracked, and the simulated clock speed (default 80 times real time).
 
@@ -109,13 +109,11 @@ It is one thread (proposed), waiting on the ring with a timeout equal to the hea
 
 ## 8. Risks and open items
 
-- **Inter-stage transitions.** A fixed delay in simulation time between stages is being considered. Not decided. Related: how passengers cross between views (a walk on the global map, or a cut), and what the "honest" pillar allows for movement between stages, since a stage can last a quarter of a second of real time at 80 times speed.
+Front-end design choices (graphics library, sprite sourcing and custom-asset rules, `640 x 360` exact layout, `60 FPS` target, and `80x` animation behaviour) are now settled in [the frontend plan](frontend-plan.md). Remaining open items on the back-end/protocol side and shared semantics:
+
+- **Inter-stage transitions (back-end semantics):** whether the back end keeps instantaneous stage transitions (SDD-02) or adds a simulated delay. On the front end, [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed) keeps logical state authoritative while showing brief non-blocking walkway couriers and `180 ms` exit pops.
 - **Message and event list:** the header layout, the message types, the state-change events and the layout of the full state are still to be defined.
 - **Overflow policy details:** the ring buffer size, and the periods of the heartbeat and the full state.
-- **Missed and sent-back passengers:** how they are shown depends on the send-back decision in the back end.
-- **Screen layout:** virtual resolution and its scale factor, and how up to 240 sprites queue legibly.
-- **Assets:** which need custom drawing, decided after the asset search.
-- **Graphics library:** Raylib is the candidate, not the decision. Criteria to settle it: C support, integer-scaled pixel-art rendering, and how its threading rules fit the front-end threads in section 5.
-- **Frame rate** target.
-- **Controls** such as pause or speed change: not in the first version.
-- **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to gaps.
+- **Missed and sent-back passengers:** exact back-end send-back rule depends on iteration 1; front-end missed-passenger pop/counter behaviour is specified in [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed).
+- **Controls** such as pause or speed change: not in the first version (read-only local inspection controls are defined in [the frontend plan §5.1](frontend-plan.md#51-read-only-controls)).
+- **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to the six airport-specific gaps listed in [the frontend plan §3.3](frontend-plan.md#33-missing-sprites--style-matching-design-rules).
