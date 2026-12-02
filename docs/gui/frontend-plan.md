@@ -19,17 +19,21 @@ Following the pillars of [the broad GUI plan](plan.md#L27-L37), the front end mu
 
 ## 2. Graphics Library Decision
 
-### Decision: Raylib (`v6.2`) in C11
+### Decision: Raylib (`v6.2`) in C11 — Zero Extra Font/Image Dependencies
 
-The front end will use **Raylib** (pinned to release tag `6.2` via CMake `FetchContent` with `BUILD_EXAMPLES=OFF` and `PLATFORM=Desktop`).
+The front end will use **Raylib**, version-locked via CMake `FetchContent` (`GIT_REPOSITORY https://github.com/raysan5/raylib.git`, pinned to release tag `6.2` / commit `02566453880e06bec97f5b8160fa6fe1e98397ca`, with `BUILD_EXAMPLES=OFF` and `PLATFORM=Desktop`).
+
+**Built-in font renderer.** Raylib includes its own `rtext` font-rendering module (`SUPPORT_MODULE_RTEXT 1`), which bundles `stb_truetype` for `.ttf`/`.otf` rasterisation (`LoadFontEx`, or `LoadFontData` with `FONT_BITMAP` + `GenImageFontAtlas` for non-anti-aliased pixel glyphs), BMFont `.fnt` loading (`LoadFont`), PNG sprite-font loading (`LoadFontFromImage`), text measurement (`MeasureTextEx`), and rendering (`DrawTextEx`). **No separate font-rendering dependency (such as FreeType or `SDL2_ttf`) is required.**
+
+**Dependency version-locking policy.** All external dependencies—both Raylib for the front end and any future third-party library—**must be declared and version-locked through CMake `FetchContent`** using an immutable release tag or exact commit SHA (matching `cmock` `v2.7.0` in [tests/CMakeLists.txt](../../tests/CMakeLists.txt)), never tracking `HEAD`, `main`, or unpinned system packages.
 
 ### Why Raylib over Alternatives
 
 | Criterion | Raylib `6.2` (Chosen) | SDL2 (+ `SDL2_image` / `SDL2_ttf`) | GLFW + OpenGL / Cairo |
 | --- | --- | --- | --- |
 | **Pixel-art integer scaling** | Built-in `RenderTexture2D` + `TEXTURE_FILTER_POINT` | Requires `SDL_RenderSetLogicalSize` + `SDL_RenderSetIntegerScale` | Manual FBO + quad shader (OpenGL) or CPU blitting (Cairo) |
-| **Asset & UI primitives** | Built-in PNG loading (`LoadTexture`), 9-slice (`DrawTextureNPatch`), sprite atlas rects (`DrawTexturePro`), bitmap fonts | Host only provides base `sdl2`; `SDL2_image` and `SDL2_ttf` are absent and would require extra dependencies or `stb_*` | Must write image loading, atlas blitting, 9-slice, and text rendering from scratch |
-| **C11 & CMake fit** | Native C API, single header `raylib.h`, native CMake `FetchContent` | C API, system `sdl2` + fetched extensions | High boilerplate |
+| **Font & UI primitives** | Built-in `rtext` font renderer (`stb_truetype` `FONT_BITMAP`, `.fnt`, `LoadFontFromImage`, `DrawTextEx`, `MeasureTextEx`), PNG loading (`LoadTexture`), 9-slice (`DrawTextureNPatch`), atlas rects (`DrawTexturePro`) | Host provides bare `sdl2` only; `SDL2_image` and `SDL2_ttf` (plus FreeType) would all need separate `FetchContent` setup | Must write image loading, atlas blitting, 9-slice, and font rendering from scratch |
+| **C11 & CMake fit** | Native C API, single header `raylib.h`, self-contained CMake `FetchContent` | C API, multiple chained external dependencies | High boilerplate |
 | **Threading model** | OpenGL/window calls restricted to main thread — matches [broad GUI plan §5](plan.md#L64) | Render calls on main thread | Render calls on main thread |
 
 ### Compiler Warnings, `STYLES.md`, and Testability Boundary
@@ -227,7 +231,7 @@ Because `Tiny City` character heads sit in the upper `8 px` of a `16 x 16` sprit
 
 ### 4.6 Persistent HUD & Bitmap Typography
 
-- **Typography:** fixed-width **`6 x 8 px` bitmap font** (non-anti-aliased, derived from `Kenney Fonts`) for body/labels/counters, plus **`8 x 10 px` bold numerals** for the Top Bar clock and building badges. Every label width is an exact multiple of `6 px` or `8 px`, preventing truncation or overlap.
+- **Typography:** rendered via Raylib's built-in `rtext` engine (`LoadFontFromImage` over a pre-baked PNG sprite-font sheet, or `LoadFontData` with `FONT_BITMAP` + `GenImageFontAtlas` on `Kenney Fonts` TTF, sampled with `TEXTURE_FILTER_POINT` so anti-aliasing is disabled). Uses a fixed-width **`6 x 8 px` bitmap font** for body/labels/counters and **`8 x 10 px` bold numerals** for the Top Bar clock and building badges. Every label width is an exact multiple of `6 px` or `8 px`, preventing truncation or overlap.
 - **Right Sidebar — 4 Fixed Flight Cards (`140 x 73 px` each):**
   - `y+3` (`12 px`): `[6 x 10 Livery Swatch]` + Flight ID (`AF104`) + Dep Time (`03:00`) + State Pill (`SCHED` / `CHK-IN` / `BOARD` / `CLOSED`).
   - `y+17` (`12 px`): Active Deadline Countdown (`CHK -11:20` or `GATE -04:10`; amber under `10 min`, pulsing red under `3 min`).

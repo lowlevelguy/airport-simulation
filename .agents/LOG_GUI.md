@@ -18,10 +18,13 @@ Decisions taken, with the reasoning:
 - **Graphics library — Raylib (`6.2`) in C11**: chosen over bare SDL2 (host has `sdl2`
   only, without `SDL2_image`/`SDL2_ttf`) and raw OpenGL/Cairo because Raylib provides
   `RenderTexture2D` + `TEXTURE_FILTER_POINT` integer scaling, PNG loading, 9-slice
-  panels (`DrawTextureNPatch`), and bitmap font support out of the box via CMake
-  `FetchContent`. Isolated behind `gfx_backend.h` / `gfx_raylib.c` so `-Waggregate-return`
-  suppression stays confined to the platform file while pure layout/anim/HUD logic stays
-  under full `sim_warnings` and headless Unity/CMock unit tests.
+  panels (`DrawTextureNPatch`), and its own built-in `rtext` font renderer (`stb_truetype`
+  with `FONT_BITMAP`, BMFont `.fnt`, and `LoadFontFromImage`) with no extra font
+  dependency. All external dependencies are version-locked via CMake `FetchContent`
+  (Raylib pinned to tag `6.2` / commit `02566453880e06bec97f5b8160fa6fe1e98397ca`).
+  Isolated behind `gfx_backend.h` / `gfx_raylib.c` so `-Waggregate-return` suppression stays
+  confined to the platform file while pure layout/anim/HUD logic stays under full
+  `sim_warnings` and headless Unity/CMock unit tests.
 - **Sprite sourcing & missing-asset contract**: verified Kenney's CC0 1.0 `Tiny` series
   (`Tiny City`, `Tiny Factory`, `Tiny Town`, `Tiny Ski`) plus `UI Pack - Pixel Adventure`,
   `Cursor Pixel Pack`, and `Kenney Fonts` directly against their previews. Both `Tiny City`
