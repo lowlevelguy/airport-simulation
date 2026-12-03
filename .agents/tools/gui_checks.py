@@ -142,4 +142,10 @@ real = lambda sim_s: sim_s / 80
 assert (real(300), real(180), real(20), real(10)) == (3.75, 2.25, 0.25, 0.125)
 assert abs(1 / 60 * 80 - 1.3333) < 1e-3, "one 60 fps frame is 1.33 simulated seconds"
 assert 32 * 0.18 + 16 * 0.18 < 128 and 50 * 0.25 < 64, "animation pools are large enough"
+# ---- 6. walking legs (section 5.3, rule 11) ----
+GAIT_FRAME_MS, EASE_MS = 70, 140
+assert 2 * GAIT_FRAME_MS == EASE_MS, "an easing must last exactly two gait frames"
+assert 125 < EASE_MS, "at boarding a new slot opens every 125 ms, so motion must be continuous"
+assert (208 - 16) // 14 + 1 == 14 and (192 - 16) // 14 + 1 == 13 and (176 - 16) // 14 + 1 == 12
+assert 12 + 4 <= 16 and 11 + 5 == 16, "legs are rows 12..15, below the 11 rows that stay visible at pitch 11"
 print("all checks passed")

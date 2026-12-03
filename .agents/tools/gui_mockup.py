@@ -37,6 +37,7 @@ HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]       # black br
 TOPS = [SLATE_M, SLATE_L, CONCRETE, CREAM, "#6b5b4a", "#4a4f5c"]   # none match a skin tone
 PANTS = [SLATE_D, TAN_D, "#4a4f5c"]
 PACK = "#8b5a2b"
+SHOE = SLATE_L
 
 
 def shade(hexcol, delta):
@@ -134,9 +135,10 @@ class Canvas:
                 if [True, i in (0, 3) or j in (0, 3), (i + j) % 2 == 0, j < 2][slot]:
                     self.rect(x + 1 + i * scale, y + 1 + j * scale, scale, scale, LIVERY[slot])
 
-    def passenger(self, x, y, pid, slot, missed=False):
+    def passenger(self, x, y, pid, slot, missed=False, gait=0, back=False):
         """16 x 16 passenger. Head, hair, face, shoulders and tag lie in the top 11 rows, so an
-        11 px queue pitch keeps every identity cue; legs, shoes and the suitcase are detail only."""
+        11 px queue pitch keeps every identity cue; legs, shoes and the suitcase are detail only.
+        gait: 0 stand, 1 left leg lifted, 2 right leg lifted. back: the back-facing frame."""
         v = variant(pid)
         skin, hair = SKIN, HAIRS[v["hcol"]]
         top, pants = TOPS[v["top"]], PANTS[v["pants"]]
@@ -148,18 +150,22 @@ class Canvas:
         def box(dx, dy, w, h, c):
             self.rect(x + dx, y + dy, w, h, c)
 
-        if v["acc"] == 1:                                   # backpack behind the body
+        if v["acc"] == 1 and not back:                      # backpack behind the body
             box(1, 8, 3, 5, OUT)
             box(2, 9, 2, 3, PACK)
         if v["case"]:                                       # rolling suitcase (lower, may be hidden)
             box(12, 11, 4, 5, OUT)
             box(13, 12, 2, 3, SLATE_L)
-        box(4, 12, 4, 4, OUT)                               # legs
-        box(8, 12, 4, 4, OUT)
-        box(5, 12, 2, 2, pants)
-        box(9, 12, 2, 2, pants)
-        box(5, 14, 2, 1, SLATE_D)                           # shoes
-        box(9, 14, 2, 1, SLATE_D)
+        if gait == 0:                                       # legs together
+            legs = ((4, False), (8, False))
+        elif gait == 1:                                     # left leg out and lifted, right planted
+            legs = ((3, True), (9, False))
+        else:                                               # right leg out and lifted, left planted
+            legs = ((3, False), (9, True))
+        for lx, lift in legs:                               # a lifted leg is two rows shorter
+            box(lx, 12, 4, 2 if lift else 4, OUT)
+            box(lx + 1, 12, 2, 1 if lift else 2, pants)
+            box(lx + 1, 13 if lift else 14, 2, 1, SHOE)
         box(3, 7, 10, 6, OUT)                               # torso outline
         box(4, 8, 8, 4, top)
         box(4, 8, 1, 4, shade(top, -28))                    # sleeves
@@ -168,50 +174,63 @@ class Canvas:
         px(11, 11, skin)
         if v["tstyle"] == 1:                                # horizontal stripe
             box(5, 10, 6, 1, shade(top, 38))
-        elif v["tstyle"] == 2:                              # open collar
+        elif v["tstyle"] == 2 and not back:                 # open collar
             px(7, 8, skin)
             px(8, 8, skin)
             px(6, 8, shade(top, 38))
             px(9, 8, shade(top, 38))
-        if v["acc"] == 1:                                   # backpack straps
-            px(5, 9, PACK)
-            px(10, 9, PACK)
-            px(5, 10, PACK)
-            px(10, 10, PACK)
+        if v["acc"] == 1:
+            if back:                                        # backpack seen from behind
+                box(5, 8, 6, 4, PACK)
+                box(5, 8, 6, 1, shade(PACK, 30))
+            else:                                           # straps on the chest
+                for dy in (9, 10):
+                    px(5, dy, PACK)
+                    px(10, dy, PACK)
         if v["acc"] == 3:                                   # scarf
             box(5, 7, 6, 1, TAN_M)
-            px(5, 8, TAN_M)
+            if not back:
+                px(5, 8, TAN_M)
         box(4, 0, 8, 8, OUT)                                # head outline
         box(5, 1, 6, 6, skin)
         hs = v["hstyle"]
-        if hs == 0:                                         # short hair
-            box(5, 1, 6, 2, hair)
-            px(5, 3, hair)
-            px(10, 3, hair)
-        elif hs == 1:                                       # long hair
-            box(5, 1, 6, 2, hair)
-            box(5, 3, 1, 4, hair)
-            box(10, 3, 1, 4, hair)
-        elif hs == 2:                                       # cap with brim
-            box(4, 1, 8, 2, shade(top, -40))
-            box(4, 3, 8, 1, shade(top, -70))
-        else:                                               # ponytail
-            box(5, 1, 6, 2, hair)
-            box(12, 2, 1, 4, hair)
-        if v["acc"] == 2:                                   # glasses: dark bar, light lenses
-            box(5, 4, 6, 1, OUT)
-            px(6, 4, CREAM)
-            px(9, 4, CREAM)
-        else:                                               # eyes
-            px(6, 4, OUT)
-            px(9, 4, OUT)
-        if v["beard"]:                                      # beard covers the chin and mouth
-            box(5, 6, 6, 1, hair)
-            px(5, 5, hair)
-            px(10, 5, hair)
+        if back:                                            # back of the head: no face details
+            box(5, 1, 6, 5, hair)
+            box(6, 6, 4, 1, skin)
+            if hs == 2:
+                box(4, 1, 8, 2, shade(top, -40))
+                box(5, 3, 6, 1, shade(top, -70))
+            elif hs == 3:
+                box(7, 3, 2, 4, shade(hair, -25))
         else:
-            px(7, 6, dark_skin)                             # mouth
-            px(8, 6, dark_skin)
+            if hs == 0:                                     # short hair
+                box(5, 1, 6, 2, hair)
+                px(5, 3, hair)
+                px(10, 3, hair)
+            elif hs == 1:                                   # long hair
+                box(5, 1, 6, 2, hair)
+                box(5, 3, 1, 4, hair)
+                box(10, 3, 1, 4, hair)
+            elif hs == 2:                                   # cap with brim
+                box(4, 1, 8, 2, shade(top, -40))
+                box(4, 3, 8, 1, shade(top, -70))
+            else:                                           # ponytail
+                box(5, 1, 6, 2, hair)
+                box(12, 2, 1, 4, hair)
+            if v["acc"] == 2:                               # glasses: dark bar, light lenses
+                box(5, 4, 6, 1, OUT)
+                px(6, 4, CREAM)
+                px(9, 4, CREAM)
+            else:                                           # eyes
+                px(6, 4, OUT)
+                px(9, 4, OUT)
+            if v["beard"]:                                  # beard covers the chin and mouth
+                box(5, 6, 6, 1, hair)
+                px(5, 5, hair)
+                px(10, 5, hair)
+            else:
+                px(7, 6, dark_skin)                         # mouth
+                px(8, 6, dark_skin)
         self.tag(x + 10, y + 5, slot, grey=missed)
         if missed:                                          # persistent: red corner mark, grey tag
             box(0, 0, 3, 5, ALERT)
@@ -249,7 +268,8 @@ def draw_queue(cv, x, y, height, plist, name):
     cv.claim(name, x, y, T, height)
     # painter's order: head first, tail last so every head stays visible
     for (pid, slot, missed), off in zip(plist, offs):
-        cv.passenger(x, y + off, pid, slot, missed)
+        walking = pid % 6 == 0                       # mock-up only: previews the moving state
+        cv.passenger(x, y + off, pid, slot, missed, gait=1 + (pid // 6) % 2 if walking else 0, back=walking)
     if over:
         py = y + (len(offs)) * p
         assert py + 10 <= y + height + 1, f"{name}: overflow pill leaves the lane"
@@ -581,7 +601,12 @@ def render_sheet(out_dir):
     cv.passenger(184, 80, 12, 0, missed=True)
     for k in range(4):
         cv.passenger(212 + k * 20, 80, 12, k)
-    cv.rect(0, 0, W, 0, INK)
+    cv.text(180, 108, "GAIT: STAND  A  B", SLATE_L)
+    for row, back in enumerate((False, True)):
+        for g in range(3):
+            cv.passenger(184 + g * 40, 118 + row * 22, 23, 1, gait=g, back=back)
+    cv.text(184 + 3 * 40, 126, "FRONT", SLATE_L)
+    cv.text(184 + 3 * 40, 148, "BACK", SLATE_L)
     crop = cv.img.crop((0, 0, 336, 190)).resize((336 * 4, 190 * 4), Image.NEAREST)
     path = os.path.join(out_dir, "passengers.png")
     crop.save(path)

@@ -66,6 +66,15 @@ hair was replaced by chestnut because it matched the skin, and a beard option br
 distinct looks back to 218 of 240 (it had dropped to 208). `gui_checks.py` now also asserts
 that hair, tops and scarf stay clearly different from the skin colour.
 
+Walking legs, on user request: a legs-only gait (together, left out and lifted, right out and
+lifted) at 70 ms per frame, and a back-facing frame, so a passenger in motion shows their
+back and a standing one faces the viewer. Rendering it showed that a 2 px leg change is
+invisible, so the stride is a silhouette change (legs spread, lifted leg shorter, lighter
+shoes). It also showed a limit: at the 11 px queue pitch the passenger behind covers the
+legs, so the gait is only visible at a pitch of 14 px or more (lanes of up to 14, 13 and 12
+passengers, the queue tail, and entry and exit walks); denser queues rely on the back-facing
+frame. The slot easing grew from 100 to 140 ms to fit two gait frames.
+
 Open: the font acceptance test, the asset audit, the back-end additions listed in
 section 6.2 of the frontend plan (run-unique IDs, shared maxima, service duration, speed),
 and the transit and send-back visuals, which wait on the back end.
