@@ -48,6 +48,28 @@ queue_status_e queue_push(queue_t* q, const void* item, uint8_t item_size) {
 	return QUEUE_STATUS_OK;
 }
 
+queue_status_e queue_push_overwrite(queue_t* q, const void* item, uint8_t item_size) {
+	assert(q != NULL);
+	assert(item != NULL);
+	assert(item_size == q->ring_alignment);
+
+	(void)pthread_mutex_lock(&q->mutex);
+	
+	memcpy(U8_PTR(q->ring_buffer) + q->push_idx * q->ring_alignment, item, q->ring_alignment);
+	q->push_idx = U8((q->push_idx + 1) % q->ring_capacity);
+
+	if (q->size < q->ring_capacity) {
+		q->size++;
+	} else {
+		/* Full: the overwritten slot held the oldest item, so drop it. */
+		q->pop_idx = U8((q->pop_idx + 1) % q->ring_capacity);
+	}
+
+	(void)pthread_mutex_unlock(&q->mutex);
+
+	return QUEUE_STATUS_OK;
+}
+
 queue_status_e queue_pop(queue_t* q, void* item, uint8_t item_size) {
 	assert(q != NULL);
 	assert(item != NULL);

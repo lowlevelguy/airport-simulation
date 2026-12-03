@@ -5,6 +5,23 @@ Newest first.
 
 ---
 
+## 2026-12-03 — queue: fix and test `queue_push_overwrite`
+
+Review found that the new function copied `queue_push` without the full check: on a full
+queue it wrote over the oldest slot but left `pop_idx` unchanged and incremented `size`
+past capacity (a `uint8_t` wrap at 255). Fixed in `src/queue.c` by advancing `pop_idx`
+when full and capping `size` at capacity; `src/queue.h` now states the drop-oldest
+semantics.
+
+Four tests were added to `test_queue`: non-full overwrite behaves like `queue_push`,
+repeated overwrites on a full queue drop the oldest and keep FIFO order, capacity one
+keeps the newest item, and maximum capacity does not wrap the occupancy. `test_queue`
+now has 18 tests and passes on debug, asan, tsan, valgrind and helgrind. The two
+`test_router_policies` failures in the full debug suite are from the stage tests commit
+and were not touched here.
+
+---
+
 ## 2026-12-03 — work logs split
 
 `.agents/LOG.md` is now byte-for-byte the master version (verified with
