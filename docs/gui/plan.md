@@ -46,8 +46,8 @@ The front end has one global view and one interior view per stage. A persistent 
 | --- | --- |
 | Global view | The airport as a building-based map, one building per stage, used to choose the interior view. Each building carries status indicators (queue length, deadline alerts) so nothing important is hidden while another view is open. |
 | Check-in hall | Up to 12 counters, 3 per flight, with the passenger waiting line of each flight |
-| Passport control | 6 booths shared by all flights, with the common line |
-| Security | 4 lanes shared by all flights, with the common line |
+| Passport control | 6 booths shared by all flights, each with its own line |
+| Security | 4 lanes shared by all flights, each with its own line |
 | Gate area | Up to 4 gate waiting areas with their seated passengers, and one boarding lane per flight with its line |
 
 **Persistent HUD:** simulation clock; flight cards (identifier, scheduled departure, countdown, registered passengers N, boarded and missed counts); banners for check-in opens and closes, boarding opens and gate closes.

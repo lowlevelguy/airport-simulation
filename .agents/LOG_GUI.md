@@ -7,6 +7,65 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-03 — Frontend plan review: defects fixed, wireframes, richer passengers
+
+Critical review of `docs/gui/frontend-plan.md`, then a revision. Added two checking
+tools under `.agents/tools/` and wireframes under `docs/gui/mockups/`. No GUI code yet.
+
+Tools (need Pillow and numpy; run with `python3 -I`):
+
+- `gui_mockup.py OUT_DIR` renders the five views and a passenger sheet at 640 x 360
+  (saved at 2x). It asserts that regions do not overlap, that queues fit their slot
+  areas, and that at least 200 of the 240 passengers look different in their top 11 rows.
+- `gui_checks.py` asserts the colour, capacity and timing claims of the plan.
+
+Defects found and how they were resolved:
+
+- **Arithmetic:** the sidebar summed to 305 px in a 304 px viewport (cards are now 72 px
+  with a 4 px gap). The banner reached 10 px into row 1 and hid the bay headers (now one
+  tile-aligned row, `(64, 32, 368, 16)`). Visible queue capacities were wrong for check-in
+  (18, not 19) and security (15, not 16). The gate lounge claimed 32 seats from 4 banks of
+  4, which is 16.
+- **Gate capacity:** with the generation profile up to 40 passengers queue before the gate
+  opens and up to 60 wait. The bay is now 7 tiles (3 queue columns as a serpentine, 4
+  lounge columns), giving 51 and 68 slots at the 11 px pitch. Check-in and security use
+  the same 8-tile bay grid, so flight slot k is at the same x in all three views.
+- **Overlaps found by looking at the wireframes:** the service bar sat on the first queue
+  slot, the two-line header did not fit 16 px, the podium was over the wrong columns, the
+  alert badge hid the label `3 SECURITY`, and the 8th gate bar left its building.
+- **Colour:** text contrast was below 4.5:1 for several pairs (red text 1.7:1 on slate),
+  so text now sits only on Ink or Slate Dark and red is a fill. The livery set had pairs
+  at CIEDE2000 4 to 9 under colour blindness; it is replaced (blue, wine, ivory, lilac)
+  and every flight also has a pattern. Amber was used for two non-deadline meanings and
+  is now reserved for time pressure.
+- **Honesty:** the plan now classes everything drawn as state, derived transient or
+  scenery. Per-passenger courier dots implied a transit the back end does not model and
+  are replaced by flow chevrons driven by measured throughput. Aircraft are scenery until
+  an aircraft model exists. A service progress bar is only shown when the back end reports
+  the drawn duration. Missed passengers keep a persistent grey tag and red mark, which
+  also stops them being mistaken for the next flight that reuses the slot.
+- **Clock:** at 80x a seconds field flickers (1.33 simulated seconds per frame), so the
+  clock shows HH:MM and seconds only at 4x or below.
+
+Verified externally on 2026-12-03: Raylib tag `6.2` points at the commit the plan pins.
+The Kenney packs exist and are CC0 (`Tiny City`, `Tiny Factory`, `Tiny Town`, `Tiny Ski`,
+`Cursor Pixel Pack`, `Kenney Fonts`, and `UI Pack - Pixel Adventure`). Not verifiable
+from the pack pages: whether `Tiny City` has characters, doors or vehicles, the outline
+colour, and the pixel size of the fonts. The plan now makes a download-and-audit step a
+gate before the vertical slice.
+
+Passengers (on user feedback, "more detailed, more discernable"): rebuilt from parts
+(4 skin tones, 4 hair styles in 5 colours, glasses, backpack, scarf, 3 top styles in 6
+colours, trousers, suitcase) chosen from the passenger ID. Two palette collisions found
+by looking at the sheet were fixed: light skin matched a tan top, and auburn hair matched
+the alert red.
+
+Open: the font acceptance test, the asset audit, the back-end additions listed in
+section 6.2 of the frontend plan (run-unique IDs, shared maxima, service duration, speed),
+and the transit and send-back visuals, which wait on the back end.
+
+---
+
 ## 2026-12-02 — Detailed frontend plan: Raylib, Kenney Tiny style, `640 x 360` layout
 
 Added `docs/gui/frontend-plan.md` and updated `docs/gui/plan.md` to reference it for the
