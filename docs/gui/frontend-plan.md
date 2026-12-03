@@ -82,10 +82,10 @@ The master palette is locked after the audit. The values below are the working s
 | **Tarmac** | `#373e4c` | Outdoor aircraft apron |
 | **Slate Dark / Mid / Light** | `#3e4e6e` / `#5a6988` / `#8b9bb4` | Panel borders, terminal walls, steel frames, equipment |
 | **Concrete / Cream** | `#c0cbdc` / `#e9d4d0` | Roofs, walkways, glass highlights; Cream is the primary text colour |
-| **Warm Floor and Tan** | `#97695a` / `#bd6c4a` / `#eaa56c` | Check-in hall floor, desks, skin tones |
+| **Warm Floor and Tan** | `#97695a` / `#bd6c4a` / `#eaa56c` | Check-in hall floor, desks, the single skin colour (`#eaa56c`) |
 | **Status: Open / OK** | `#84c669` | A stage or server is open or serving: `CHK-IN` and `BOARD` pills, server LEDs, `LIVE` |
 | **Status: Time pressure** | `#fdbe53` | A deadline is near (countdown under `10 min`) |
-| **Character sub-palette** | skins `#f2c9a0 #eaa56c #bd6c4a #7a4a3a`; hair `#2a1c24 #8b5a2b #d8b878 #c0cbdc #c0762f`; tops `#5a6988 #8b9bb4 #c0cbdc #e9d4d0 #6b5b4a #4a4f5c`; trousers `#3e4e6e #97695a #4a4f5c` | Passengers only (3.3). **Clothing and hair never use the status or livery hues**, and no top matches a skin tone, so a person cannot be mistaken for a status mark or a flight tag, nor head and body merge |
+| **Character sub-palette** | skin: one colour, `#eaa56c`; hair `#2a1c24 #8b5a2b #d8b878 #c0cbdc #5a3a2a`; tops `#5a6988 #8b9bb4 #c0cbdc #e9d4d0 #6b5b4a #4a4f5c`; trousers `#3e4e6e #97695a #4a4f5c`; scarf `#bd6c4a` | Passengers only (3.3). **Clothing and hair never use the status or livery hues**, and no top, hair or scarf colour is close to the skin colour, so head and body never merge and a person cannot be mistaken for a status mark or a flight tag |
 | **Status: Alert / Missed** | `#c34b35` (sprites, bars, marks) and `#a63a2a` (pill fill) | Missed passengers, closed deadlines with missed passengers, deadline-risk badges. Exclusively reserved |
 
 **Semantic rules.**
@@ -122,16 +122,16 @@ The Kenney Tiny packs are expected to cover buildings, conveyors, scanners, floo
 
    | Part | Options | Where (rows `0..15`) |
    | --- | --- | --- |
-   | Skin | `4` tones, plus a darker mouth pixel | head interior, rows `1..6` |
+   | Skin | One standard colour, plus a darker mouth pixel | head interior, rows `1..6` |
    | Hair | `4` styles (short with sideburns, long with side curtains, cap with brim, ponytail) in `5` colours | rows `0..6` |
-   | Face | Eyes on row `4`; glasses replace them with a dark bar and two light lens pixels | row `4` |
+   | Face | Eyes on row `4`; glasses replace them with a dark bar and two light lens pixels; a beard for about one passenger in four (covers the mouth) | rows `4..6` |
    | Top | `6` colours, `3` styles (plain, horizontal stripe, open collar), darker sleeves, visible hands | rows `7..11` |
    | Accessory | none, backpack (straps on the chest, pack at the left), glasses, scarf | rows `4..12` |
    | Suitcase | rolling case at the right foot for about one passenger in four | rows `11..15`, detail only |
    | Trousers and shoes | `3` colours, shoes in Slate Dark | rows `12..15`, detail only |
    | Flight tag | `6 x 6 px` with a `1 px` outline and the `4 x 4` pattern of 3.2, on the right shoulder | rows `5..10` |
 
-   - **Deterministic appearance.** The look is chosen from the passenger ID by a `32`-bit multiplicative hash with a final mixing step, sliced into the fields above, so a passenger never changes clothes and the C code and the mock-up agree. Over IDs `1..240` the top `11` rows show `233` distinct appearances (asserted `>= 200`).
+   - **Deterministic appearance.** The look is chosen from the passenger ID by a `32`-bit multiplicative hash with a final mixing step, sliced into the fields above, so a passenger never changes clothes and the C code and the mock-up agree. Over IDs `1..240` the top `11` rows show `218` distinct appearances (asserted `>= 200`); hair, beard, top, glasses and the other accessories carry the variety, with one skin colour.
    - **Animation set:** a **2-frame walk bob**, a **back-facing frame** (used when facing the counters), and a **2-frame idle sway** offset by `passenger_id` so a queue does not move in lockstep. The back-facing frame reuses the hair, top and trousers of the front frame.
    - **Missed state:** the tag turns Slate Light (grey) and a `3 x 5 px` red mark with a Cream `!` is drawn in the sprite's top-left corner. This state is **persistent for as long as the passenger is visible**, not a one-off pop (see 5.3). It also solves a real ambiguity: a flight slot is reused by the next flight, while the previous flight's missed passengers may still stand in the shared passport and security lines, so a grey tag guarantees they cannot be read as belonging to the new flight.
 

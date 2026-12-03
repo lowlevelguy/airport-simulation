@@ -109,18 +109,23 @@ ham = min(sum(a != b for a, b in zip(x, y)) for x, y in itertools.combinations(b
 print("tag pattern minimum Hamming distance:", ham)
 assert ham >= 4
 
-# ---- 3b. character sub-palette (section 3.2): no top matches a skin tone, no hue clash ----
-SKINS = ["#f2c9a0", "#eaa56c", "#bd6c4a", "#7a4a3a"]
-HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#c0762f"]
+# ---- 3b. character sub-palette (section 3.2): one skin colour, no clashes ----
+SKIN = "#eaa56c"
+HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]
 TOPS = ["#5a6988", "#8b9bb4", "#c0cbdc", "#e9d4d0", "#6b5b4a", "#4a4f5c"]
+SCARF = "#bd6c4a"
 reserved = {GREEN, AMBER, RED, RED_FILL, *LIVERY.values()}
-assert not (set(SKINS) & set(TOPS)), "a top matches a skin tone"
-assert not ({c.lower() for c in reserved} & {c.lower() for c in SKINS + HAIRS + TOPS}), "character colour reuses a status or livery colour"
+chars = HAIRS + TOPS + [SKIN, SCARF]
+assert SKIN not in TOPS and SKIN != SCARF, "a top or the scarf matches the skin colour"
+assert not ({c.lower() for c in reserved} & {c.lower() for c in chars}), "character colour reuses a status or livery colour"
 # Normal vision only: under protan or deutan vision brown hair and the red marks do converge, which is
 # why the missed mark is a glyph (a Cream "!" on red) and never colour alone.
 near = min(de2000(lab(h, "normal"), lab(r, "normal")) for h in HAIRS + TOPS for r in (RED_FILL, RED))
 print(f"character colours vs red status (normal vision): worst CIEDE2000 {near:.1f}")
 assert near >= 12, "a hair or clothing colour is too close to the alert red"
+face = min(de2000(lab(h, "normal"), lab(SKIN, "normal")) for h in HAIRS + TOPS + [SCARF])
+print(f"hair, tops and scarf vs the skin colour: worst CIEDE2000 {face:.1f}")
+assert face >= 10, "hair or clothing is too close to the skin colour, so the face would merge"
 
 # ---- 4. geometry and capacity ----
 assert 2 + 4 * 72 + 3 * 4 + 2 == 304, "sidebar must fill the viewport height"

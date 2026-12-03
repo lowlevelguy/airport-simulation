@@ -60,6 +60,12 @@ colours, trousers, suitcase) chosen from the passenger ID. Two palette collision
 by looking at the sheet were fixed: light skin matched a tan top, and auburn hair matched
 the alert red.
 
+Follow-up, same day: one standard skin colour (`#eaa56c`), on user request. The variety
+now comes from hair style and colour, a beard, glasses, backpack, scarf, and the top. Ginger
+hair was replaced by chestnut because it matched the skin, and a beard option brought the
+distinct looks back to 218 of 240 (it had dropped to 208). `gui_checks.py` now also asserts
+that hair, tops and scarf stay clearly different from the skin colour.
+
 Open: the font acceptance test, the asset audit, the back-end additions listed in
 section 6.2 of the frontend plan (run-unique IDs, shared maxima, service duration, speed),
 and the transit and send-back visuals, which wait on the back end.

@@ -31,9 +31,9 @@ TARMAC = "#373e4c"
 OK, WARN, ALERT, ALERT_FILL = "#84c669", "#fdbe53", "#c34b35", "#a63a2a"
 LIVERY = ["#4477AA", "#882255", "#F4F1EA", "#B9A2E8"]     # blue, wine, ivory, lilac
 FLIGHT_NAMES = ["FL104", "FL207", "FL311", "FL418"]
-# character sub-palette (frontend-plan.md 3.3): clothing never uses status or livery hues
-SKINS = ["#f2c9a0", "#eaa56c", "#bd6c4a", "#7a4a3a"]
-HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#c0762f"]       # black brown blond grey ginger
+# character sub-palette (frontend-plan.md 3.2): clothing never uses status or livery hues
+SKIN = TAN_L                                  # one standard skin colour, #eaa56c
+HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]       # black brown blond grey chestnut
 TOPS = [SLATE_M, SLATE_L, CONCRETE, CREAM, "#6b5b4a", "#4a4f5c"]   # none match a skin tone
 PANTS = [SLATE_D, TAN_D, "#4a4f5c"]
 PACK = "#8b5a2b"
@@ -50,9 +50,9 @@ def variant(pid):
     h ^= h >> 15
     h = (h * 2246822519) & 0xFFFFFFFF
     h ^= h >> 13
-    return {"skin": h & 3, "hstyle": (h >> 2) & 3, "hcol": ((h >> 4) & 0x3F) % 5,
+    return {"hstyle": (h >> 2) & 3, "hcol": ((h >> 4) & 0x3F) % 5,
             "top": ((h >> 10) & 0x3F) % 6, "tstyle": ((h >> 16) & 0x1F) % 3,
-            "pants": ((h >> 21) & 0x1F) % 3, "acc": (h >> 26) & 3, "case": ((h >> 28) & 3) == 0}
+            "pants": ((h >> 21) & 0x1F) % 3, "acc": (h >> 26) & 3, "case": ((h >> 28) & 3) == 0, "beard": ((h >> 30) & 3) == 0}
 
 
 # --- 5 x 7 font, 6 x 8 cell -------------------------------------------------
@@ -138,7 +138,7 @@ class Canvas:
         """16 x 16 passenger. Head, hair, face, shoulders and tag lie in the top 11 rows, so an
         11 px queue pitch keeps every identity cue; legs, shoes and the suitcase are detail only."""
         v = variant(pid)
-        skin, hair = SKINS[v["skin"]], HAIRS[v["hcol"]]
+        skin, hair = SKIN, HAIRS[v["hcol"]]
         top, pants = TOPS[v["top"]], PANTS[v["pants"]]
         dark_skin = shade(skin, -45)
 
@@ -179,8 +179,8 @@ class Canvas:
             px(5, 10, PACK)
             px(10, 10, PACK)
         if v["acc"] == 3:                                   # scarf
-            box(5, 7, 6, 1, TAN_L)
-            px(5, 8, TAN_L)
+            box(5, 7, 6, 1, TAN_M)
+            px(5, 8, TAN_M)
         box(4, 0, 8, 8, OUT)                                # head outline
         box(5, 1, 6, 6, skin)
         hs = v["hstyle"]
@@ -205,8 +205,13 @@ class Canvas:
         else:                                               # eyes
             px(6, 4, OUT)
             px(9, 4, OUT)
-        px(7, 6, dark_skin)                                 # mouth
-        px(8, 6, dark_skin)
+        if v["beard"]:                                      # beard covers the chin and mouth
+            box(5, 6, 6, 1, hair)
+            px(5, 5, hair)
+            px(10, 5, hair)
+        else:
+            px(7, 6, dark_skin)                             # mouth
+            px(8, 6, dark_skin)
         self.tag(x + 10, y + 5, slot, grey=missed)
         if missed:                                          # persistent: red corner mark, grey tag
             box(0, 0, 3, 5, ALERT)
