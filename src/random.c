@@ -1,11 +1,13 @@
 #include <math.h>
 #include <assert.h>
+#include <pthread.h>
 
 #include "random.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
 static uint32_t seed = 0xDEADBEEF;
+static pthread_mutex_t random_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -13,7 +15,8 @@ static uint32_t seed = 0xDEADBEEF;
  * @brief Generates a pseudo-random number, emulating sampling from a uniform distribution on the
  * set of integers {1, 2, ..., @c UINT32_MAX}.
  */
-uint32_t xorshift32(void) {
+static uint32_t xorshift32(void) {
+	(void)pthread_mutex_lock(&random_mutex);
 	uint32_t new = seed;
 
 	new ^= new << 13;
@@ -21,7 +24,8 @@ uint32_t xorshift32(void) {
 	new ^= new << 5;
 
 	seed = new;
-	return seed;
+	(void)pthread_mutex_unlock(&random_mutex);
+	return new;
 }
 
 

@@ -48,10 +48,13 @@ static void stage_fixture_init(void) {
         fixture.stage.lanes = fixture.lanes;
         *((uint8_t*)&fixture.stage.lane_count) = TEST_LANE_COUNT;
         fixture.stage.router = NULL;
+        (void)pthread_mutex_init(&fixture.stage.router_mutex, NULL);
 
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
                 queue_init(&fixture.lanes[i].queue, &fixture.buffers[i][0],
                                 sizeof(passenger_t*), LANE_CAPACITY);
+                (void)pthread_mutex_init(&fixture.lanes[i].mutex, NULL);
+                (void)pthread_cond_init(&fixture.lanes[i].passenger_available, NULL);
                 fixture.lanes[i].mean_serving_time = 1.0f;
                 fixture.lanes[i].last_served_tick = 0u;
         }
@@ -70,7 +73,10 @@ static void stage_fixture_init(void) {
 static void stage_fixture_deinit(void) {
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
                 queue_deinit(&fixture.lanes[i].queue);
+                (void)pthread_cond_destroy(&fixture.lanes[i].passenger_available);
+                (void)pthread_mutex_destroy(&fixture.lanes[i].mutex);
         }
+        (void)pthread_mutex_destroy(&fixture.stage.router_mutex);
 }
 
 /**

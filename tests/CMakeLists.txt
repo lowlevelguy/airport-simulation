@@ -263,3 +263,19 @@ add_cmock_test(
 		Threads::Threads
 		m					# Standard math library
 )
+
+add_cmock_test(
+	NAME test_lane_servers
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_lane_servers.c
+		${CMAKE_SOURCE_DIR}/src/stage.c
+		${CMAKE_SOURCE_DIR}/src/queue.c
+		${CMAKE_SOURCE_DIR}/src/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
