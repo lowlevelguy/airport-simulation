@@ -13,7 +13,7 @@ typedef struct {
 	// Declaring as volatile is unneeded, since mutex locking acts as a memory guard
 	uint8_t push_idx;
 	uint8_t pop_idx;
-	uint8_t size;
+	_Atomic uint8_t size;
 
 	pthread_mutex_t mutex;
 } queue_t;
