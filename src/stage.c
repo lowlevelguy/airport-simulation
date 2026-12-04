@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "passenger.h"
 #include "queue.h"
+#include "random.h"
 
 /* Macros ----------------------------------------------------------------------------------------*/
 #define LANE_SIZE		(20u)
@@ -22,9 +23,11 @@ STATIC lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
 	departure_passport_lanes[STAGE_DEPARTURE_PASSPORT_LANE_COUNT],
 	departure_security_lanes[STAGE_DEPARTURE_SECURITY_LANE_COUNT];
 
-STATIC passenger_t check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
-	departure_passport_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE],
-	departure_security_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE];
+// The queue buffers hold pointers instead of passenger objects, so as to avoid copying around all
+// the time.
+STATIC passenger_t *check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
+	*departure_passport_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE],
+	*departure_security_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE];
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -51,7 +54,8 @@ STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 	}
 
 	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
-		if (queue_push(&stage->lanes[i].queue, passenger, sizeof(passenger_t)) == QUEUE_STATUS_OK) {
+		if (queue_push(&stage->lanes[i].queue, &passenger, sizeof(passenger_t*))
+				== QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
 	}
@@ -94,8 +98,8 @@ STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 		}
 	}
 
-	return (queue_push(&stage->lanes[least_populated_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_OK)
+	return (queue_push(&stage->lanes[least_populated_idx].queue, &passenger,
+				sizeof(passenger_t*)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
 }
 
@@ -127,7 +131,7 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 	tick_t now = clock_get_tick_count();
 
 	uint8_t least_time_idx = lanes_start_idx;
-	float least_time_val = stage->lanes[lanes_start_idx].expected_serving_time *
+	float least_time_val = stage->lanes[lanes_start_idx].mean_serving_time *
 		stage->lanes[lanes_start_idx].queue.size -
 		(float)(now - stage->lanes[lanes_start_idx].last_served_tick);
 
@@ -135,7 +139,7 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 		// Snapshot the queue size: routing is not thread-safe yet, but a torn read of
 		// the depth must not be possible mid-comparison
 		const uint8_t lane_size = stage->lanes[i].queue.size;
-		const float lane_time_val = stage->lanes[i].expected_serving_time * lane_size -
+		const float lane_time_val = stage->lanes[i].mean_serving_time * lane_size -
 			(float)(now - stage->lanes[i].last_served_tick);
 
 		if (lane_time_val < least_time_val) {
@@ -144,9 +148,23 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 		}
 	}
 
-	return (queue_push(&stage->lanes[least_time_idx].queue, passenger,
-				sizeof(passenger_t)) == QUEUE_STATUS_OK)
+	return (queue_push(&stage->lanes[least_time_idx].queue, &passenger,
+				sizeof(passenger_t*)) == QUEUE_STATUS_OK)
 					? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
+}
+
+void* lane_server(void* params) {
+	lane_t* lane = (lane_t*)params;
+
+	assert(lane != NULL);
+	assert(lane->mean_serving_time > 0);
+
+	// Capping at 5 times the mean preserves >99% of probabilities.
+	float delay_sim_ms = exponential_rand(lane->mean_serving_time, 5.0f * lane->mean_serving_time)
+		* 1000.0f;
+	clock_set_alarm(SIMULATION_MS_TO_TICKS(delay_sim_ms));
+
+	return NULL;
 }
 
 
@@ -169,21 +187,21 @@ stage_t check_in_stage = {
 /* Public functions ------------------------------------------------------------------------------*/
 void stages_init(void) {
 	// Initialise check-in
-	for (int i = 0; i < STAGE_CHECK_IN_LANE_COUNT; i++) {
+	for (size_t i = 0; i < STAGE_CHECK_IN_LANE_COUNT; i++) {
 		queue_init(&check_in_stage.lanes[i].queue, &check_in_lane_buffers[i][0],
-				sizeof(passenger_t), LANE_SIZE);
+				sizeof(passenger_t*), LANE_SIZE);
 	}
 	
 	// Initialise departure passport stage
-	for (int i = 0; i < STAGE_DEPARTURE_PASSPORT_LANE_COUNT; i++) {
+	for (size_t i = 0; i < STAGE_DEPARTURE_PASSPORT_LANE_COUNT; i++) {
 		queue_init(&departure_passport_stage.lanes[i].queue, &departure_passport_lane_buffers[i][0],
-				sizeof(passenger_t), LANE_SIZE);
+				sizeof(passenger_t*), LANE_SIZE);
 	}
 	
 	// Initialise departure security stage
-	for (int i = 0; i < STAGE_DEPARTURE_SECURITY_LANE_COUNT; i++) {
+	for (size_t i = 0; i < STAGE_DEPARTURE_SECURITY_LANE_COUNT; i++) {
 		queue_init(&departure_security_stage.lanes[i].queue, &departure_security_lane_buffers[i][0],
-				sizeof(passenger_t), LANE_SIZE);
+				sizeof(passenger_t*), LANE_SIZE);
 	}
 }
 

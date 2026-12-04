@@ -6,7 +6,7 @@
 /* Macros ----------------------------------------------------------------------------------------*/
 #define SIMULATION_MS_PER_TICK				(500)	// resolution of the clock
 #define REALTIME_TO_SIMULATION_MULTIPLIER	(80)	// simulation seconds per realtime second
-#define SIMULATION_MS_TO_TICKS(x)			((x)/SIMULATION_MS_PER_TICK)
+#define SIMULATION_MS_TO_TICKS(x)			(tick_t)((x)/SIMULATION_MS_PER_TICK)
 
 
 /* Types -----------------------------------------------------------------------------------------*/

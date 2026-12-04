@@ -18,7 +18,7 @@
 typedef struct {
 	queue_t queue;
 
-	float expected_serving_time;	// 1/lambda, inverse of the serving rate
+	float mean_serving_time;	// 1/lambda, inverse of the serving rate
 	tick_t last_served_tick;
 	pthread_t server_thread;
 } lane_t;
@@ -66,17 +66,3 @@ extern stage_t departure_security_stage;
  * @brief Initialises all airport stages.
  */
 void stages_init(void);
-
-#ifdef BUILD_TESTING
-/* Test-only symbols -----------------------------------------------------------------------------*/
-/**
- * @brief Router policies defined as STATIC in src/stage.c; exposed to unit
- * tests via the STATIC trick.
- */
-router_status_e router_policy_first_non_full_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-router_status_e router_policy_least_populated_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-#endif /* BUILD_TESTING */

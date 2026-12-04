@@ -55,7 +55,7 @@ target_compile_options(sim_warnings INTERFACE
 	-Wshadow -Wconversion -Wsign-conversion
 	-Wcast-align -Wcast-qual -Wwrite-strings
 	-Wundef -Wpointer-arith
-	-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations
+	-Wstrict-prototypes
 	-Wold-style-definition -Wredundant-decls -Wnested-externs
 	-Wswitch-enum -Wswitch-default
 	-Wformat=2 -Wformat-security

@@ -13,7 +13,7 @@
 /* Types ---------------------------------------------------------------------*/
 typedef struct {
         lane_t lanes[TEST_LANE_COUNT];
-        passenger_t buffers[TEST_LANE_COUNT][LANE_CAPACITY];
+        passenger_t* buffers[TEST_LANE_COUNT][LANE_CAPACITY];
         stage_t stage;
 } test_stage_fixture_t;
 
@@ -22,6 +22,15 @@ typedef struct {
 static test_stage_fixture_t fixture;
 static flight_t flight;
 static passenger_t passenger;
+
+
+/* STATIC functions ----------------------------------------------------------*/
+extern router_status_e router_policy_first_non_full_lane(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
+extern router_status_e router_policy_least_populated_lane(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
+extern router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params);
 
 
 /* Helper functions ----------------------------------------------------------*/
@@ -42,8 +51,8 @@ static void stage_fixture_init(void) {
 
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
                 queue_init(&fixture.lanes[i].queue, &fixture.buffers[i][0],
-                                sizeof(passenger_t), LANE_CAPACITY);
-                fixture.lanes[i].expected_serving_time = 1.0f;
+                                sizeof(passenger_t*), LANE_CAPACITY);
+                fixture.lanes[i].mean_serving_time = 1.0f;
                 fixture.lanes[i].last_served_tick = 0u;
         }
 
@@ -65,16 +74,18 @@ static void stage_fixture_deinit(void) {
 }
 
 /**
- * @brief Fills a lane to the requested depth without going through a router.
+ * @brief Fills a lane up to the requested occupancy without going through a router.
  *
  * @param lane_idx index of the lane to fill
- * @param depth number of passengers to push
+ * @param depth target occupancy; the lane is filled up to this depth
  */
 static void fill_lane(uint8_t lane_idx, uint8_t depth) {
-        for (uint8_t i = 0u; i < depth; i++) {
+        TEST_ASSERT_TRUE(depth <= LANE_CAPACITY);
+
+        while (fixture.lanes[lane_idx].queue.size < depth) {
                 TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK,
                                 queue_push(&fixture.lanes[lane_idx].queue, &passenger,
-                                                sizeof(passenger_t)));
+                                                sizeof(passenger_t*)));
         }
 }
 
@@ -135,8 +146,8 @@ void test_router_least_populated_joins_shortest_line_in_group(void) {
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[2].queue.size);
 
         // Group full -> rejected even though lane 2 has room
-        fill_lane(0u, 1u);
-        fill_lane(1u, 2u);
+        fill_lane(0u, LANE_CAPACITY);
+        fill_lane(1u, LANE_CAPACITY);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
                         router(&fixture.stage, &passenger, &params));
         TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[2].queue.size);
@@ -153,16 +164,16 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
                         router_policy_least_expected_serving_time_lane;
 
         // Remaining service at tick 10 (last served at tick 9 on every lane):
-        //   lane 0: 2.0 s/passenger x 5 waiting - 1 tick elapsed = 9.0 s
+        //   lane 0: 2.0 s/passenger x 3 waiting - 1 tick elapsed = 5.0 s
         //   lane 1: 0.5 s/passenger x 3 waiting - 1 tick elapsed = 0.5 s
         //   lane 2: 1.0 s/passenger x 2 waiting - 1 tick elapsed = 1.0 s
-        fixture.lanes[0].expected_serving_time = 2.0f;
-        fixture.lanes[1].expected_serving_time = 0.5f;
-        fixture.lanes[2].expected_serving_time = 1.0f;
+        fixture.lanes[0].mean_serving_time = 2.0f;
+        fixture.lanes[1].mean_serving_time = 0.5f;
+        fixture.lanes[2].mean_serving_time = 1.0f;
         fixture.lanes[0].last_served_tick = 9u;
         fixture.lanes[1].last_served_tick = 9u;
         fixture.lanes[2].last_served_tick = 9u;
-        fill_lane(0u, 5u);
+        fill_lane(0u, 3u);
         fill_lane(1u, 3u);
         fill_lane(2u, 2u);
 
@@ -171,10 +182,10 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
         clock_get_tick_count_ExpectAndReturn(10u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, router(&fixture.stage, &passenger, NULL));
         TEST_ASSERT_EQUAL_UINT8(4u, fixture.lanes[1].queue.size);
-        TEST_ASSERT_EQUAL_UINT8(5u, fixture.lanes[0].queue.size);
+        TEST_ASSERT_EQUAL_UINT8(3u, fixture.lanes[0].queue.size);
         TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[2].queue.size);
 
-        // Restricted to lane 0 alone: it is chosen despite its longer line, and
+        // Restricted to lane 0 alone, the only lane in scope and one with room;
         // the clock is read once per routing call
         const router_params_t params = {
                 .lane_group_offset = 0u,
@@ -183,11 +194,10 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
         clock_get_tick_count_ExpectAndReturn(10u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK,
                         router(&fixture.stage, &passenger, &params));
-        TEST_ASSERT_EQUAL_UINT8(2u, fixture.lanes[0].queue.size);
+        TEST_ASSERT_EQUAL_UINT8(4u, fixture.lanes[0].queue.size);
         TEST_ASSERT_EQUAL_UINT8(4u, fixture.lanes[1].queue.size);
 
         // Group full -> rejected even though lane 2 has room
-        fill_lane(0u, 2u);
         clock_get_tick_count_ExpectAndReturn(10u);
         TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
                         router(&fixture.stage, &passenger, &params));

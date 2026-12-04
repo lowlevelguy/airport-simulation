@@ -252,6 +252,7 @@ add_cmock_test(
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
 		${CMAKE_SOURCE_DIR}/src/stage.c
 		${CMAKE_SOURCE_DIR}/src/queue.c
+		${CMAKE_SOURCE_DIR}/src/random.c
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/clock.h
 	INCLUDES
@@ -260,4 +261,5 @@ add_cmock_test(
 		BUILD_TESTING
 	LIBS
 		Threads::Threads
+		m					# Standard math library
 )
