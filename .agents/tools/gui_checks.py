@@ -148,4 +148,12 @@ assert 2 * GAIT_FRAME_MS == EASE_MS, "an easing must last exactly two gait frame
 assert 125 < EASE_MS, "at boarding a new slot opens every 125 ms, so motion must be continuous"
 assert (208 - 16) // 14 + 1 == 14 and (192 - 16) // 14 + 1 == 13 and (176 - 16) // 14 + 1 == 12
 assert 12 + 4 <= 16 and 11 + 5 == 16, "legs are rows 12..15, below the 11 rows that stay visible at pitch 11"
+# ---- 7. ground shadow (section 5.3, rule 12) ----
+FLOORS = ["#d8b878", "#c9a56a", TAN_D, SLATE_D, SLATE_M, CREAM]
+for f in FLOORS:
+    shaded = [round(c * 0.85) for c in rgb(f) * 255]
+    sh = "#%02x%02x%02x" % tuple(shaded)
+    assert contrast(f, sh) < 1.45, "shadow must stay subtle"
+    assert contrast(f, sh) > 1.1, f"shadow invisible on {f}"
+assert 10 <= 12 and 14 + 1 < 16, "shadow rows 14 and 15 stay inside the 16 px cell"
 print("all checks passed")

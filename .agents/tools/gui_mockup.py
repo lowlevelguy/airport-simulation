@@ -85,6 +85,9 @@ _G = {
 FONT = {k: v.split() for k, v in _G.items()}
 
 
+SHADOW_K = 0.85   # shadow multiplies the floor colour by this (15 % darker)
+
+
 class Canvas:
     def __init__(self):
         self.img = Image.new("RGB", (W, H), INK)
@@ -150,6 +153,13 @@ class Canvas:
         def box(dx, dy, w, h, c):
             self.rect(x + dx, y + dy, w, h, c)
 
+        # ground shadow: drawn first, darkens whatever floor is under it (factor 0.85, never a colour)
+        for sy, x0, x1 in ((14, 3, 12), (15, 2, 13)):
+            for sx in range(x0, x1 + 1):
+                q = (x + sx, y + sy)
+                if 0 <= q[0] < W and 0 <= q[1] < H:
+                    r, g, b = self.img.getpixel(q)
+                    self.d.point(q, fill=(int(r * SHADOW_K), int(g * SHADOW_K), int(b * SHADOW_K)))
         if v["acc"] == 1 and not back:                      # backpack behind the body
             box(1, 8, 3, 5, OUT)
             box(2, 9, 2, 3, PACK)
