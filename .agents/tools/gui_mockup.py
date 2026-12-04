@@ -85,9 +85,6 @@ _G = {
 FONT = {k: v.split() for k, v in _G.items()}
 
 
-SHADOW_K = 0.85   # shadow multiplies the floor colour by this (15 % darker)
-
-
 class Canvas:
     def __init__(self):
         self.img = Image.new("RGB", (W, H), INK)
@@ -153,13 +150,6 @@ class Canvas:
         def box(dx, dy, w, h, c):
             self.rect(x + dx, y + dy, w, h, c)
 
-        # ground shadow: drawn first, darkens whatever floor is under it (factor 0.85, never a colour)
-        for sy, x0, x1 in ((14, 3, 12), (15, 2, 13)):
-            for sx in range(x0, x1 + 1):
-                q = (x + sx, y + sy)
-                if 0 <= q[0] < W and 0 <= q[1] < H:
-                    r, g, b = self.img.getpixel(q)
-                    self.d.point(q, fill=(int(r * SHADOW_K), int(g * SHADOW_K), int(b * SHADOW_K)))
         if v["acc"] == 1 and not back:                      # backpack behind the body
             box(1, 8, 3, 5, OUT)
             box(2, 9, 2, 3, PACK)
@@ -397,6 +387,32 @@ def banner(cv, text, slot):
     cv.text(82, 36, text, CREAM)
 
 
+
+# --- floors: two close tones per hall, tile grout, flecks, wear along lanes -------------
+FLOORS = {   # base, alt (checker), grout, fleck-light, fleck-dark
+    "warm": ("#7a6563", "#826d6a", "#6c5a5a", "#8d7875", "#665353"),
+    "cool": ("#56647f", "#5d6b87", "#4c5972", "#697894", "#48546b"),
+    "dusk": ("#4a5670", "#505c77", "#424d65", "#5c6a85", "#3d475d"),
+}
+
+
+def floor(cv, tx, ty, tw, th, kind):
+    """Detailed floor for tile rect (tx, ty, tw, th): checker of two close tones, 1 px grout on
+    the tile edges, 2-3 deterministic flecks per tile."""
+    base, alt, grout, fl, fd = FLOORS[kind]
+    for j in range(th):
+        for i in range(tw):
+            x0, y0 = VX + (tx + i) * T, VY + (ty + j) * T
+            cv.rect(x0, y0, T, T, base if (i + j) % 2 == 0 else alt)
+            cv.rect(x0, y0 + T - 1, T, 1, grout)                  # grout, bottom and right
+            cv.rect(x0 + T - 1, y0, 1, T, grout)
+            h = (tx + i) * 73856093 ^ (ty + j) * 19349663
+            for n in range(3):
+                h = (h * 1103515245 + 12345) & 0x7FFFFFFF
+                fx, fy = 1 + (h >> 4) % 13, 1 + (h >> 12) % 13
+                cv.d.point((x0 + fx, y0 + fy), fill=fl if n < 2 else fd)
+
+
 # --- views ----------------------------------------------------------------------
 def tile(cv, tx, ty, tw, th, fill, outline=None):
     cv.rect(VX + tx * T, VY + ty * T, tw * T, th * T, fill, outline)
@@ -414,7 +430,7 @@ def one_line_header(cv, x, y, w, slot, text):
 
 
 def view_checkin(cv, st):
-    tile(cv, 0, 0, 31, 19, TAN_D)
+    floor(cv, 0, 0, 31, 19, "warm")
     tile(cv, 0, 0, 31, 1, SLATE_M)
     tile(cv, 0, 17, 31, 2, CONCRETE)
     for k in range(4):
@@ -440,7 +456,7 @@ def view_checkin(cv, st):
 
 
 def view_passport(cv, st):
-    tile(cv, 0, 0, 31, 19, SLATE_L)
+    floor(cv, 0, 0, 31, 19, "cool")
     tile(cv, 0, 0, 31, 1, SLATE_M)
     tile(cv, 0, 17, 31, 2, CONCRETE)
     for k in range(6):
@@ -463,7 +479,7 @@ def view_passport(cv, st):
 
 
 def view_security(cv, st):
-    tile(cv, 0, 0, 31, 19, SLATE_L)
+    floor(cv, 0, 0, 31, 19, "cool")
     tile(cv, 0, 0, 31, 1, SLATE_M)
     tile(cv, 0, 17, 31, 2, CONCRETE)
     for k in range(4):
@@ -488,7 +504,7 @@ def view_security(cv, st):
 
 
 def view_gate(cv, st):
-    tile(cv, 0, 0, 31, 19, SLATE_L)
+    floor(cv, 0, 0, 31, 19, "cool")
     tile(cv, 0, 0, 31, 3, TARMAC)
     tile(cv, 0, 18, 31, 1, CONCRETE)
     for k in range(4):
@@ -502,7 +518,7 @@ def view_gate(cv, st):
         cv.text(x0 + 4, VY + 18, f"G{k + 1}", CREAM)
         one_line_header(cv, x0, VY + 3 * T, 7 * T, k, f"{FLIGHT_NAMES[k]} BOARD T-{[24, 9, 31, 0][k]}M")
         cv.rect(x0, VY + 4 * T, 3 * T, 2 * T - 4, TAN_M, OUT)           # podium above head column
-        cv.rect(x0, VY + 6 * T, 3 * T, 12 * T, SLATE_M)                 # queue floor (darker)
+        floor(cv, 8 * k, 6, 3, 12, "dusk")                              # queue floor (darker)
         cv.rect(x0 + 3 * T - 1, VY + 6 * T, 2, 12 * T, OUT)             # rope between queue and lounge
         # boarding queue (3 columns, serpentine) and lounge (4 columns, dense)
         serpentine(cv, x0, VY + 6 * T, 12 * T, st["board"][k], f"board q {k}")

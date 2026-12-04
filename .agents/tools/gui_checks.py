@@ -148,12 +148,22 @@ assert 2 * GAIT_FRAME_MS == EASE_MS, "an easing must last exactly two gait frame
 assert 125 < EASE_MS, "at boarding a new slot opens every 125 ms, so motion must be continuous"
 assert (208 - 16) // 14 + 1 == 14 and (192 - 16) // 14 + 1 == 13 and (176 - 16) // 14 + 1 == 12
 assert 12 + 4 <= 16 and 11 + 5 == 16, "legs are rows 12..15, below the 11 rows that stay visible at pitch 11"
-# ---- 7. ground shadow (section 5.3, rule 12) ----
-FLOORS = ["#d8b878", "#c9a56a", TAN_D, SLATE_D, SLATE_M, CREAM]
-for f in FLOORS:
-    shaded = [round(c * 0.85) for c in rgb(f) * 255]
-    sh = "#%02x%02x%02x" % tuple(shaded)
-    assert contrast(f, sh) < 1.45, "shadow must stay subtle"
-    assert contrast(f, sh) > 1.1, f"shadow invisible on {f}"
-assert 10 <= 12 and 14 + 1 < 16, "shadow rows 14 and 15 stay inside the 16 px cell"
+# ---- 7. floors (section 3.2, "Floors") ----
+FLOOR_SETS = {
+    "warm": ["#7a6563", "#826d6a", "#6c5a5a", "#8d7875", "#665353"],
+    "cool": ["#56647f", "#5d6b87", "#4c5972", "#697894", "#48546b"],
+    "dusk": ["#4a5670", "#505c77", "#424d65", "#5c6a85", "#3d475d"],
+}
+OUTLINE, SKIN_C = "#3f2631", "#eaa56c"
+status_and_livery = [GREEN, AMBER, RED, RED_FILL] + list(LIVERY.values())
+for name, tones in FLOOR_SETS.items():
+    base = tones[0]
+    for tn in tones[1:]:
+        assert contrast(base, tn) < 1.35, f"{name}: floor detail too loud ({tn})"
+    assert contrast(base, SKIN_C) >= 2.0, f"{name}: skin must stand out from the floor"
+    assert contrast(base, OUTLINE) >= 1.5, f"{name}: sprite outline must stand out from the floor"
+    for c in status_and_livery:
+        assert all(tn.lower() != c.lower() for tn in tones), "a floor tone equals a status or livery colour"
+    print(f"floor {name}: skin {contrast(base, SKIN_C):.1f}:1, outline {contrast(base, OUTLINE):.1f}:1, "
+          f"loudest detail {max(contrast(base, t) for t in tones[1:]):.2f}:1")
 print("all checks passed")

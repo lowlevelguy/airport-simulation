@@ -75,12 +75,14 @@ legs, so the gait is only visible at a pitch of 14 px or more (lanes of up to 14
 passengers, the queue tail, and entry and exit walks); denser queues rely on the back-facing
 frame. The slot easing grew from 100 to 140 ms to fit two gait frames.
 
-Ground shadows, on user request ("subtle"): a flat `12 x 2 px` ellipse under the feet that
-multiplies the floor pixel by 0.85, so it adds no palette colour and works on every floor tone.
-A first try at 0.75 gave a floor contrast of 1.4 to 1.8, which is not subtle, so the factor
-is 0.85 and `gui_checks.py` asserts a contrast of 1.1 to 1.45 on each floor colour. The shadow
-stays planted during the gait and easing, and the passenger behind covers it in compressed
-queues. It is scenery and carries no meaning.
+Ground shadows were tried and dropped, on user feedback: the goal was more contrast between
+passengers, and a 15 % darkening under the feet was not noticeable (25 % was visible but not
+subtle). The code and plan text for them are removed. Instead the floors got detail
+("Floors" in section 3.2 of the frontend plan): two close tones in a checker, grout lines and
+deterministic flecks, in mid-dark low-saturation tones. This also fixed a real contrast
+problem: the old flat tan floor matched brown trousers and tops, and the light-slate floor
+matched light-slate tops. `gui_checks.py` asserts that detail stays within 1.35:1 of the base
+and that skin and the outline stand out from every floor.
 
 Open: the font acceptance test, the asset audit, the back-end additions listed in
 section 6.2 of the frontend plan (run-unique IDs, shared maxima, service duration, speed),
