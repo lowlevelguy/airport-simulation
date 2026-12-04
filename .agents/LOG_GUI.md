@@ -7,6 +7,48 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-04 — Plane traffic and arrivals added to the GUI plan
+
+User observed that plane traffic and arrivals had been forgotten. Iteration 1 leaves both
+out of scope, but the GUI plan does not depend on that, so both are now planned and
+wireframed. Documentation and tools only; no GUI code yet.
+
+- **Views:** `6 AIR` (airfield) and `7 ARR` (arrivals) join the five existing views. The
+  airfield shows the single runway as a *shared resource* with queues for it (approach and
+  hold strips of plane glyphs), the four stands above the gate bays, a taxilane, two connectors
+  and every aircraft reported. The arrivals view mirrors the departure grammar (flow is down,
+  away from the aircraft): door strip, six immigration lanes on the passport grid, two baggage
+  carousels, curb. The map gets an arrivals strip (right to left, along rows 17..18) and an
+  airfield summary (`RWY BUSY`, `APP2 HLD1`). The sidebar swaps to arrival cards while views 6
+  and 7 are open, so it does not grow.
+- **Honesty:** nothing is drawn that the back end cannot report. A capability bit mask
+  (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`, proposed) turns each feature on; without a bit the
+  tab is disabled, the strip hidden and the stands show scenery planes. A new honesty class,
+  *interpolated state*, covers aircraft motion: position is a pure function of the reported
+  phase, its start tick and planned duration, clamped at the end of the phase. Without a
+  duration the aircraft hop between fixed positions (stepped mode). A scripted synthetic feed
+  lets the views be built before the model exists, and the top bar shows `SIM FEED` while it
+  is connected.
+- **Flight identity:** reusing the four tag patterns for arriving flights made `FL104` and
+  `AR501` look identical on the airfield. There are now eight patterns (four new: left bar,
+  cross, diagonals, X), minimum Hamming distance 4, asserted. Departing flights use slots 0..3,
+  arriving 4..7, colour is `slot mod 4`. Arriving tags also carry a point under the tag in UI,
+  and arriving passengers wear the tag on the left shoulder.
+- **Found by rendering:** the stand label collided with the pushback aircraft (labels moved to
+  row 1 and a short state word beside the aircraft), the `<` chevron glyph was missing from the
+  font, and sidebar sample numbers did not add up (D + I + B + OUT must equal deplaned).
+- **Numbers (asserted in `gui_checks.py`):** at 80x the illustrative phases last 0.75 s
+  (landing roll), 3.75 s (taxi), 2.25 s (pushback), 0.56 s (take-off roll) and 7.5 s
+  (approach), all at least 20 frames; an immigration lane shows 11 queued plus 1 in service,
+  a carousel 30.
+- **Open, for the back end:** shared or separate immigration booths, airframe rotation, a
+  modelled baggage wait, runway policy (one runway assumed) and the number of active arriving
+  flights (4 assumed). The front end works with either answer (data-driven lanes).
+- **Accepted limitation:** in a compressed downward lane a walking passenger shows front frames,
+  so the gait is the only cue and it is covered at the 11 px pitch; a lean frame is the fallback.
+
+---
+
 ## 2026-12-03 — Frontend plan review: defects fixed, wireframes, richer passengers
 
 Critical review of `docs/gui/frontend-plan.md`, then a revision. Added two checking

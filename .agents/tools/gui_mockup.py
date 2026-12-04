@@ -8,13 +8,13 @@ It draws with rectangles and a 5 x 7 bitmap font (no external assets), so it
 shows geometry and legibility, not final art.
 
 Usage: python3 .agents/tools/gui_mockup.py OUTPUT_DIR
-Needs Pillow. Writes <view>.png at 2x (nearest neighbour) for each of the six views.
+Needs Pillow. Writes <view>.png at 2x (nearest neighbour) for each view (map, the four departure interior views, airfield and arrivals).
 """
 import os
 import random
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 W, H = 640, 360
 T = 16
@@ -31,6 +31,11 @@ TARMAC = "#373e4c"
 OK, WARN, ALERT, ALERT_FILL = "#84c669", "#fdbe53", "#c34b35", "#a63a2a"
 LIVERY = ["#4477AA", "#882255", "#F4F1EA", "#B9A2E8"]     # blue, wine, ivory, lilac
 FLIGHT_NAMES = ["FL104", "FL207", "FL311", "FL418"]
+# Tag patterns, 4 x 4 px. Slots 0..3 are departing flights, 4..7 arriving flights; the colour is
+# LIVERY[slot % 4], so the pattern (never the colour alone) identifies the flight.
+PATTERNS = [lambda i, j: True, lambda i, j: i in (0, 3) or j in (0, 3), lambda i, j: (i + j) % 2 == 0,
+            lambda i, j: j < 2, lambda i, j: i < 2, lambda i, j: i in (1, 2) or j in (1, 2),
+            lambda i, j: (i + j) % 4 < 2, lambda i, j: i == j or i + j == 3]
 # character sub-palette (frontend-plan.md 3.2): clothing never uses status or livery hues
 SKIN = TAN_L                                  # one standard skin colour, #eaa56c
 HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]       # black brown blond grey chestnut
@@ -80,6 +85,7 @@ _G = {
     "+": "00000 00100 00100 11111 00100 00100 00000", "/": "00001 00001 00010 00100 01000 10000 10000",
     "!": "00100 00100 00100 00100 00100 00000 00100", ".": "00000 00000 00000 00000 00000 01100 01100",
     "%": "11001 11010 00010 00100 01000 01011 10011", ">": "10000 01000 00100 00010 00100 01000 10000",
+    "<": "00001 00010 00100 01000 00100 00010 00001",
     " ": "00000 00000 00000 00000 00000 00000 00000",
 }
 FONT = {k: v.split() for k, v in _G.items()}
@@ -117,13 +123,17 @@ class Canvas:
         self.text(x + 2, y + 1, s, fg)
         return w
 
-    def tag(self, x, y, slot, grey=False):
-        """6 x 6 flight tag: 1 px outline, 4 x 4 interior pattern keyed by flight slot."""
+    def tag(self, x, y, slot, grey=False, arr=False):
+        """6 x 6 flight tag: 1 px outline, 4 x 4 interior pattern keyed by flight slot.
+        arr=True (arriving flight) adds a 4 + 2 px down-pointing point under the tag."""
         self.rect(x, y, 6, 6, OUT)
-        col = SLATE_L if grey else LIVERY[slot]
+        col = SLATE_L if grey else LIVERY[slot % 4]
+        if arr:
+            self.rect(x + 1, y + 6, 4, 1, col)
+            self.rect(x + 2, y + 7, 2, 1, col)
         for j in range(4):
             for i in range(4):
-                on = [True, i in (0, 3) or j in (0, 3), (i + j) % 2 == 0, j < 2][slot]
+                on = PATTERNS[slot](i, j)
                 if on:
                     self.d.point((x + 1 + i, y + 1 + j), fill=col)
 
@@ -132,10 +142,10 @@ class Canvas:
         self.rect(x, y, 4 * scale + 2, 4 * scale + 2, OUT)
         for j in range(4):
             for i in range(4):
-                if [True, i in (0, 3) or j in (0, 3), (i + j) % 2 == 0, j < 2][slot]:
-                    self.rect(x + 1 + i * scale, y + 1 + j * scale, scale, scale, LIVERY[slot])
+                if PATTERNS[slot](i, j):
+                    self.rect(x + 1 + i * scale, y + 1 + j * scale, scale, scale, LIVERY[slot % 4])
 
-    def passenger(self, x, y, pid, slot, missed=False, gait=0, back=False):
+    def passenger(self, x, y, pid, slot, missed=False, gait=0, back=False, arrival=False):
         """16 x 16 passenger. Head, hair, face, shoulders and tag lie in the top 11 rows, so an
         11 px queue pitch keeps every identity cue; legs, shoes and the suitcase are detail only.
         gait: 0 stand, 1 left leg lifted, 2 right leg lifted. back: the back-facing frame."""
@@ -231,11 +241,74 @@ class Canvas:
             else:
                 px(7, 6, dark_skin)                         # mouth
                 px(8, 6, dark_skin)
-        self.tag(x + 10, y + 5, slot, grey=missed)
+        # departing passengers wear the flight tag on the right, arriving ones on the left
+        self.tag(x if arrival else x + 10, y + 5, slot, grey=missed)
         if missed:                                          # persistent: red corner mark, grey tag
             box(0, 0, 3, 5, ALERT)
             box(1, 0, 1, 3, CREAM)
             px(1, 4, CREAM)
+
+
+
+# --- aircraft ----------------------------------------------------------------------
+HEADINGS = {"E": None, "N": Image.Transpose.ROTATE_90, "W": Image.Transpose.ROTATE_180,
+            "S": Image.Transpose.ROTATE_270}
+
+
+def aircraft_image(slot, heading):
+    """Top-down airliner, 48 x 32 facing east (nose right), rotated for other headings (32 x 48).
+    The flight is identified by the 6 x 6 pattern tag on the fuselage, never by colour alone."""
+    im = Image.new("RGBA", (48, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    body, tipc = CONCRETE, LIVERY[slot % 4]
+    for sgn in (0, 1):                                   # upper and mirrored lower half
+        def m(pts):
+            return [(px_, 31 - py_ if sgn else py_) for px_, py_ in pts]
+        d.polygon(m([(27, 12), (19, 1), (25, 1), (35, 12)]), fill=body, outline=OUT)      # wing
+        d.polygon(m([(8, 12), (3, 7), (6, 7), (12, 12)]), fill=body, outline=OUT)         # tailplane
+        d.rectangle([24, 24 if sgn else 5, 29, 26 if sgn else 7], fill=SLATE_L, outline=OUT)  # engine
+        d.rectangle([19, 28 if sgn else 2, 24, 29 if sgn else 3], fill=tipc)              # wingtip
+    d.polygon([(3, 12), (41, 12), (46, 14), (47, 15), (47, 16), (46, 17), (41, 19), (3, 19)],
+              fill=body, outline=OUT)                                                      # fuselage
+    d.rectangle([42, 14, 44, 17], fill=SLATE_D)                                           # cockpit
+    d.rectangle([10, 13, 15, 18], fill=OUT)                                               # tag
+    for j in range(4):
+        for i in range(4):
+            if PATTERNS[slot](i, j):
+                d.point((11 + i, 14 + j), fill=tipc)
+    t = HEADINGS[heading]
+    return im if t is None else im.transpose(t)
+
+
+def glyph_image(slot, heading="E"):
+    """16 x 16 plane glyph for the approach and hold strips: silhouette with a 1 px outline,
+    the flight tag below it."""
+    mask = Image.new("L", (16, 16), 0)
+    d = ImageDraw.Draw(mask)
+    d.rectangle([1, 4, 13, 5], fill=255)
+    d.polygon([(5, 4), (3, 1), (6, 1), (9, 4)], fill=255)
+    d.polygon([(5, 5), (3, 8), (6, 8), (9, 5)], fill=255)
+    d.polygon([(1, 4), (0, 2), (1, 2), (3, 4)], fill=255)
+    edge = mask.filter(ImageFilter.MaxFilter(3))
+    im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    im.paste(Image.new("RGBA", (16, 16), OUT), (0, 0), edge)
+    im.paste(Image.new("RGBA", (16, 16), CONCRETE), (0, 0), mask)
+    t = HEADINGS[heading]
+    return im if t is None else im.transpose(t)
+
+
+def draw_aircraft(cv, x, y, slot, heading, name):
+    im = aircraft_image(slot, heading)
+    cv.claim(f"aircraft {name}", x, y, im.width, im.height)
+    cv.img.paste(im, (x, y), im)
+
+
+def draw_glyph(cv, x, y, slot, label, name):
+    cv.claim(f"glyph {name}", x, y, 28, 28)
+    im = glyph_image(slot)
+    cv.img.paste(im.crop((0, 0, 16, 10)), (x + 6, y), im.crop((0, 0, 16, 10)))
+    cv.tag(x + 11, y + 10, slot)
+    cv.text(x + 2, y + 18, label, CREAM)
 
 
 # --- queue geometry (pure functions: these are what gui_layout.c must provide) ----
@@ -276,6 +349,21 @@ def draw_queue(cv, x, y, height, plist, name):
         cv.pill(x - 4, min(py + 3, y + height - 10), f"+{over}", SLATE_D, CREAM)
 
 
+def draw_queue_down(cv, x, y_top, height, plist, name):
+    """Arrival lane: the head is at the BOTTOM (nearest the booth) and the tail above it. Painter's
+    order is still top to bottom, so every head stays visible. plist[0] is in service."""
+    n = len(plist)
+    p, offs, over = lane_slots(n, height)
+    cv.claim(name, x, y_top, T, height)
+    y_head = y_top + height - T
+    items = [(y_head - off, pid, slot, m) for (pid, slot, m), off in zip(plist, offs)]
+    for y, pid, slot, m in sorted(items):
+        walking = pid % 6 == 0
+        cv.passenger(x, y, pid, slot, m, gait=1 + (pid // 6) % 2 if walking else 0, back=False, arrival=True)
+    if over:
+        cv.pill(x - 4, y_top, f"+{over}", SLATE_D, CREAM)
+
+
 def serpentine(cv, x, y, height, plist, name, cols=3):
     """Boarding queue: slot 0 top of column 0 down, then column 1 bottom up, column 2 top down."""
     per = visible_cap(height)
@@ -289,6 +377,20 @@ def serpentine(cv, x, y, height, plist, name, cols=3):
         cv.passenger(x + c * T, y + row * PITCH_MIN, pid, slot, missed)
     if n > cap:
         cv.pill(x + 2 * T - 6, y + height - 12, f"+{n - shown}", SLATE_D, CREAM)
+
+
+def make_arrivals(seed=11):
+    """Synthetic arrival state: 6 immigration lanes (head first), 2 baggage carousels."""
+    rnd = random.Random(seed)
+    nid = [300]
+
+    def pax(slot):
+        nid[0] += 1
+        return (nid[0], 4 + slot, False)
+
+    imm = [[pax(rnd.choice((1, 1, 1, 0))) for _ in range(n)] for n in (9, 7, 12, 6, 8, 4)]
+    bag = [[pax(1) for _ in range(n)] for n in (18, 13)]
+    return {"imm": imm, "bag": bag}
 
 
 # --- synthetic state ------------------------------------------------------------
@@ -315,7 +417,8 @@ def make_state(seed=7):
 
 
 # --- HUD ------------------------------------------------------------------------
-TABS = ["1:MAP", "2:CHK", "3:PAS", "4:SEC", "5:GATE"]
+TABS = ["1:MAP", "2:CHK", "3:PAS", "4:SEC", "5:GATE", "6:AIR", "7:ARR"]
+ARR_NAMES = ["AR501", "AR502", "AR503", "AR504"]
 
 
 def hud(cv, active):
@@ -338,8 +441,13 @@ def hud(cv, active):
         x += w + 4
     cv.text(x + 14, 6, "PAX 188", CREAM)
     cv.text(x + 14, 18, "BRD 41  MIS 3", CREAM)
-    assert x + 14 + 13 * 6 <= W - 4, "top bar overflows"
+    ax = x + 14 + 13 * 6 + 10
+    cv.text(ax, 6, "ARR 54  AC 5", CREAM)
+    cv.text(ax, 18, "OUT 31", CREAM)
+    assert ax + 12 * 6 <= W - 4, "top bar overflows"
     cv.rect(SIDE_X, 32, 144, 304, INK)
+    if active >= 5:
+        return hud_arrival_cards(cv)
     states = [("CHK-IN", OK, INK, "CHK T-11M"), ("BOARD", OK, INK, "GATE T-24M"),
               ("SCHED", SLATE_D, CREAM, "OPENS T-62M"), ("BOARD", OK, INK, "GATE T-09M")]
     for i, (st, fill, fg, cd) in enumerate(states):
@@ -367,16 +475,55 @@ def hud(cv, active):
         else:
             cv.text(SIDE_X + 78, y + 42, "M:0", SLATE_L)
         cv.text(SIDE_X + 6, y + 54, "C12 P6 S4 L12 Q3", SLATE_L)
+    bottom_strip(cv)
+
+
+def bottom_strip(cv, arrivals=False):
+    """Legend shows the tag patterns of the context: A-D (departing, with the missed marker) in the
+    departure views and the map, E-H (arriving, with the point under the tag) in the airfield and
+    arrivals views."""
     cv.rect(0, BOT_Y, W, 24, INK)
     cv.rect(0, BOT_Y, W, 1, SLATE_D)
     cv.text(6, BOT_Y + 8, "HOVER: PAX 0142  FL207  PASSPORT 3  WAIT 1:20", SLATE_L)
     lx = 380
     for i in range(4):
-        cv.tag(lx, BOT_Y + 9, i)
-        cv.text(lx + 8, BOT_Y + 8, "ABCD"[i], CREAM)
+        cv.tag(lx, BOT_Y + 8, 4 * arrivals + i, arr=arrivals)
+        cv.text(lx + 8, BOT_Y + 8, "ABCDEFGH"[4 * arrivals + i], CREAM)
         lx += 24
-    cv.rect(lx + 4, BOT_Y + 8, 8, 8, SLATE_D, OUT)
-    cv.text(lx + 14, BOT_Y + 8, "MISSED", CREAM)
+    if arrivals:
+        cv.text(lx + 4, BOT_Y + 8, "ARRIVING", CREAM)
+        assert lx + 4 + 8 * 6 <= W - 2
+    else:
+        cv.rect(lx + 4, BOT_Y + 8, 8, 8, SLATE_D, OUT)
+        cv.text(lx + 14, BOT_Y + 8, "MISSED", CREAM)
+        assert lx + 14 + 6 * 6 <= W - 2
+
+
+def hud_arrival_cards(cv):
+    """Sidebar while the airfield or arrivals view is open: one card per arriving flight."""
+    rows = [("LANDED", SLATE_D, CREAM, "TAXI-IN G2", 0, 0, 0, 0),
+            ("DEPLANE", OK, INK, "AT STAND G2", 31, 12, 9, 5),
+            ("LANDING", SLATE_D, CREAM, "ROLLOUT", 0, 0, 0, 0),
+            ("INBOUND", SLATE_D, CREAM, "ETA T+04M", 0, 0, 0, 0)]
+    for i, (st, fill, fg, line2, d_, i_, b_, o_) in enumerate(rows):
+        y = 34 + i * 76
+        cv.rect(SIDE_X + 2, y, 140, 72, INK, SLATE_D)
+        cv.tag(SIDE_X + 6, y + 3, 4 + i, arr=True)
+        cv.text(SIDE_X + 15, y + 3, ARR_NAMES[i], CREAM)
+        cv.text(SIDE_X + 52, y + 3, "04:10", SLATE_L)
+        cv.pill(SIDE_X + 90, y + 2, st, fill, fg)
+        cv.text(SIDE_X + 6, y + 17, line2, CREAM)
+        bx, by = SIDE_X + 6, y + 31
+        cv.rect(bx, by, 130, 7, OUT)
+        n = 48
+        cx = bx + 1
+        for cnt, col in ((o_, OK), (d_ - o_, LIVERY[i])):      # out of the airport, still inside
+            w = round(cnt / n * 128) if cnt else 0
+            cv.rect(cx, by + 1, w, 5, col)
+            cx += w
+        cv.text(SIDE_X + 6, y + 42, f"N:{n}  OUT:{o_}", CREAM)
+        cv.text(SIDE_X + 6, y + 54, f"D:{d_ - i_ - b_ - o_ if d_ else 0} I:{i_} B:{b_}", SLATE_L)
+    bottom_strip(cv, arrivals=True)
 
 
 def banner(cv, text, slot):
@@ -393,6 +540,7 @@ FLOORS = {   # base, alt (checker), grout, fleck-light, fleck-dark
     "warm": ("#7a6563", "#826d6a", "#6c5a5a", "#8d7875", "#665353"),
     "cool": ("#56647f", "#5d6b87", "#4c5972", "#697894", "#48546b"),
     "dusk": ("#4a5670", "#505c77", "#424d65", "#5c6a85", "#3d475d"),
+    "apron": ("#373e4c", "#3b4352", "#313846", "#454d5e", "#2d3441"),
 }
 
 
@@ -584,6 +732,12 @@ def view_map(cv, st):
         cv.rect(x0, y0, T, 3 * T, "#4a4f5c")
         for i in range(3):
             cv.text(x0 + 5, y0 + 6 + i * 16, ">", CREAM)
+    ax, ay = px(27, 0)                                         # airfield summary above the stands
+    cv.claim("airfield pills", ax, ay, 4 * T, 2 * T)
+    cv.rect(ax + 2, ay + 5, 6, 6, CREAM)                        # filled square = occupied (hollow = free)
+    cv.pill(ax + 10, ay + 3, "RWY BUSY", SLATE_D, CREAM)
+    cv.pill(ax + 4, ay + 19, "APP2 HLD1", SLATE_D, CREAM)
+    arrivals_strip(cv)
     for k in range(4):                                         # apron stands
         x0, y0 = px(27, 2 + 4 * k)
         cv.claim(f"stand {k}", x0, y0, 4 * T, 4 * T)
@@ -593,8 +747,147 @@ def view_map(cv, st):
         cv.text(x0 + 4, y0 + 40, FLIGHT_NAMES[k], CREAM)
 
 
+def view_airfield(cv, st):
+    floor(cv, 0, 0, 31, 19, "apron")
+    tile(cv, 0, 0, 31, 1, SLATE_M)                              # terminal facade (banner row)
+    for k in range(4):
+        x0, _ = px(8 * k, 0)
+        if k < 3:
+            tile(cv, 8 * k + 7, 0, 1, 6, "#2f3644")              # bay divider on the apron
+        cv.rect(x0 + 52, VY + T, 8, T - 2, SLATE_M, OUT)         # jetway
+        cv.text(x0 + 4, VY + 20, f"G{k + 1}", CREAM)
+        for dx in (0, 8, 16):                                    # stand guide line
+            cv.rect(x0 + 24 + dx * 2, VY + 5 * T + 2, 4, 1, SLATE_L)
+    cv.rect(0, VY + 6 * T, VW, 2 * T, "#3b4352")                 # taxilane (2 tiles)
+    for dx in range(0, VW, 24):
+        cv.rect(dx + 4, VY + 7 * T - 1, 12, 2, "#8b7f3c" if False else SLATE_L)
+    for cx in (3, 22):                                           # connectors to the runway
+        tile(cv, cx, 8, 2, 4, "#3b4352")
+    tile(cv, 0, 12, 31, 2, "#2a2e3a")                            # runway
+    for dx in range(0, VW, 32):                                  # centreline dashes
+        cv.rect(dx + 8, VY + 13 * T - 1, 16, 2, CREAM)
+    for k in range(6):                                           # threshold bars
+        cv.rect(4, VY + 12 * T + 2 + k * 5, 8, 2, CREAM)
+    # stands: aircraft nose up (32 x 48), tag pattern identifies the flight
+    draw_aircraft(cv, VX + 0 * 8 * T + 40, VY + 2 * T, 3, "N", "stand 1 FL418")
+    draw_aircraft(cv, VX + 1 * 8 * T + 40, VY + 2 * T, 5, "N", "stand 2 AR502")
+    draw_aircraft(cv, VX + 3 * 8 * T + 40, VY + 3 * T + 12, 0, "N", "stand 4 FL104 pushback")
+    # moving aircraft
+    draw_aircraft(cv, VX + 11 * T, VY + 6 * T, 2, "W", "taxi-out FL311")
+    draw_aircraft(cv, VX + 22 * T, VY + 8 * T, 4, "N", "taxi-in AR501")  # connector
+    draw_aircraft(cv, VX + 12 * T, VY + 12 * T, 6, "E", "landing roll AR503")
+    stands = [(0, "FL418", "BOARD", 3, False), (1, "AR502", "DEPL", 5, True),
+              (2, None, "FREE", None, False), (3, "FL104", "PUSH", 0, False)]
+    for k, name, word, slot, arr in stands:
+        x0, _ = px(8 * k, 0)
+        if name:                                                 # flight tag and name, right of the jetway
+            cv.rect(x0 + 62, VY + T + 2, 48, 11, INK, OUT)
+            cv.tag(x0 + 64, VY + T + 4, slot, arr=arr)
+            cv.text(x0 + 72, VY + T + 4, name, CREAM)
+        cv.rect(x0 + 2, VY + 5 * T + 3, len(word) * 6 + 4, 10, INK, OUT)   # state word, left of the aircraft
+        cv.text(x0 + 4, VY + 5 * T + 4, word, CREAM if name else SLATE_L)
+        assert 4 + len(word) * 6 + 4 <= 40, f"stand state word runs into the aircraft: {word}"
+    def nameplate(x, y, name, slot, arr):
+        cv.claim(f"plate {name}", x, y, len(name) * 6 + 14, 11)
+        cv.rect(x, y, len(name) * 6 + 14, 11, INK, OUT)
+        cv.tag(x + 2, y + 2, slot, arr=arr)
+        cv.text(x + 10, y + 2, name, CREAM)
+    nameplate(VX + 11 * T, VY + 8 * T + 2, "FL311", 2, False)          # taxiing west, plate below
+    nameplate(VX + 24 * T + 4, VY + 9 * T, "AR501", 4, True)           # taxiing north, plate to the right
+    nameplate(VX + 12 * T, VY + 11 * T + 3, "AR503", 6, True)          # runway, plate above
+    # approach and hold strips under the runway
+    hx, hy = px(0, 14)
+    cv.claim("approach header", hx, hy, 14 * T, T)
+    cv.rect(hx, hy, 14 * T, T, SLATE_D, OUT)
+    cv.text(hx + 6, hy + 4, "APPROACH", CREAM)
+    cv.pill(hx + 6 + 8 * 6 + 8, hy + 3, "2", SLATE_M, CREAM)
+    h2x, _ = px(16, 14)
+    cv.claim("hold header", h2x, hy, 14 * T, T)
+    cv.rect(h2x, hy, 14 * T, T, SLATE_D, OUT)
+    cv.text(h2x + 6, hy + 4, "HOLD", CREAM)
+    cv.pill(h2x + 6 + 4 * 6 + 8, hy + 3, "1", SLATE_M, CREAM)
+    for n, (slot, lab) in enumerate([(7, "T-4M"), (6, "T-9M")]):
+        draw_glyph(cv, hx + 6 + n * 40, hy + T + 4, slot, lab, f"approach {n}")
+    draw_glyph(cv, h2x + 6, hy + T + 4, 1, "T-2M", "hold 0")
+    sx, sy = px(0, 17)
+    cv.claim("runway status", sx, sy, VW, 2 * T)
+    cv.rect(sx, sy, VW, 2 * T, INK, SLATE_D)
+    cv.rect(sx + 6, sy + 12, 8, 8, CREAM)                         # filled square: occupied
+    cv.text(sx + 20, sy + 12, "RWY BUSY  AR503 LANDING ROLL", CREAM)
+
+
+def view_arrivals(cv, st):
+    floor(cv, 0, 0, 31, 19, "cool")
+    tile(cv, 0, 0, 31, 1, SLATE_M)
+    tile(cv, 0, 17, 31, 2, CONCRETE)
+    ar = st["arrivals"]
+    # row 1: four jetway doors, one per arriving flight (4 bays of 7 tiles)
+    for k in range(4):
+        x0, _ = px(8 * k, 0)
+        cv.claim(f"door {k}", x0, VY + T, 7 * T, T)
+        cv.rect(x0, VY + T, 7 * T, T, SLATE_D, OUT)
+        cv.tag(x0 + 3, VY + T + 4, 4 + k, arr=True)
+        text = f"{ARR_NAMES[k]} DEPL {[12, 31, 0, 0][k]}/48"
+        cv.text(x0 + 13, VY + T + 4, text, CREAM)
+        assert 13 + len(text) * 6 <= 7 * T, f"door text overflows: {text}"
+    # rows 2..13: six immigration lanes on the passport grid (queue above, booth below)
+    for k in range(6):
+        bx = 1 + 5 * k
+        if k < 5:
+            tile(cv, bx + 4, 2, 1, 12, SLATE_D)
+        x0, _ = px(bx, 0)
+        cv.claim(f"imm header {k}", x0, VY + 2 * T, 4 * T, T)
+        cv.rect(x0, VY + 2 * T, 4 * T, T, SLATE_D, OUT)
+        cv.text(x0 + 4, VY + 2 * T + 4, f"I{k + 1}", CREAM)
+        cv.rect(x0 + 52, VY + 2 * T + 4, 8, 8, OK if ar["imm"][k] else SLATE_M, OUT)
+        cv.rect(x0 + 16, VY + 12 * T, 32, 32, TAN_D, OUT)       # booth
+        cv.rect(x0 + 20, VY + 12 * T + 14, 24, 12, CONCRETE, OUT)
+        cv.rect(x0 + 18, VY + 12 * T + 4, 28, 2, OUT)            # service bar track (top of the booth)
+        cv.rect(x0 + 19, VY + 12 * T + 4, 10, 2, OK)
+        plist = ar["imm"][k]
+        if plist:
+            cv.passenger(x0 + 24, VY + 11 * T, *plist[0], arrival=True)
+        draw_queue_down(cv, x0 + 24, VY + 3 * T, 8 * T, plist[1:], f"imm q {k}")
+    # rows 14..16: baggage claim, two carousels, passengers stand along both long edges
+    for c, (cx, ncol) in enumerate(((3, 11), (17, 11))):
+        x0, _ = px(cx, 0)
+        cv.claim(f"carousel {c}", x0, VY + 15 * T, ncol * T, T)
+        cv.rect(x0, VY + 15 * T + 2, ncol * T, 12, SLATE_D, OUT)
+        cv.rect(x0 + 4, VY + 15 * T + 6, ncol * T - 8, 4, INK)
+        cv.text(x0 + 6, VY + 14 * T - 8 if False else VY + 15 * T + 4, f"BAGGAGE {c + 1}", CREAM)
+        per = (ncol * T - T) // PITCH_MIN + 1
+        crowd = ar["bag"][c]
+        assert len(crowd) <= 2 * per, "carousel crowd overflows"
+        for i, p in enumerate(crowd):
+            row = VY + 14 * T if i % 2 == 0 else VY + 16 * T
+            cv.claim(f"bag pax {c}.{i}", x0 + (i // 2) * PITCH_MIN, row, 1, 1)
+            cv.passenger(x0 + (i // 2) * PITCH_MIN, row, *p, arrival=True)
+    # row 18: curb doors
+    sx, sy = px(0, 17)
+    cv.claim("curb", sx, sy, VW, 2 * T)
+    cv.text(sx + 6, sy + 4, "EXIT TO CURB", INK)
+    for d in range(6):
+        cv.rect(sx + 24 + d * 80, sy + 14, 48, 16, SLATE_D, OUT)
+        cv.rect(sx + 28 + d * 80, sy + 16, 18, 12, CONCRETE)
+
+
+def arrivals_strip(cv):
+    """Map rows 17..18, columns 2..26: the arrivals flow, right to left, ending at the curb."""
+    x0, y0 = px(2, 17)
+    cv.claim("arrivals strip", x0, y0, 25 * T, 2 * T)
+    cv.rect(x0, y0, 25 * T, 2 * T, "#4a4f5c", OUT)
+    for i in range(24):                                         # flow chevrons, pointing left
+        cv.text(x0 + 4 + i * 16, y0 + 20, "<", CREAM)
+    cv.tag(x0 + 3, y0 + 4, 4, arr=True)
+    cv.text(x0 + 14, y0 + 4, "ARRIVALS", CREAM)
+    stops = [("DEPL 21", 20), ("IMM 17", 14), ("BAG 31", 8), ("OUT 31", 5)]
+    for label, col in stops:                                    # in flow order from the apron: right to left
+        cv.pill(x0 + col * 16 + (4 if col == 5 else 0), y0 + 3, label, SLATE_D, CREAM)
+
+
 VIEWS = [("map", view_map, 0), ("checkin", view_checkin, 1), ("passport", view_passport, 2),
-         ("security", view_security, 3), ("gate", view_gate, 4)]
+         ("security", view_security, 3), ("gate", view_gate, 4), ("airfield", view_airfield, 5),
+         ("arrivals", view_arrivals, 6)]
 
 
 def render(name, fn, active, st, out_dir, with_banner=True):
@@ -653,6 +946,7 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
     state = make_state()
+    state["arrivals"] = make_arrivals()
     for nm, fn, act in VIEWS:
         print(render(nm, fn, act, state, out))
     distinct = render_sheet(out)

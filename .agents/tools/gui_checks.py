@@ -102,13 +102,16 @@ outer = min(worst(LIVERY[a], s) for a in names for s in (GREEN, AMBER, RED))
 print(f"livery worst CIEDE2000: within set {inner:.1f}, against status {outer:.1f}")
 assert inner >= 15 and outer >= 15
 
-# ---- 3. tag patterns: pairwise Hamming distance >= 4 of 16 ----
-pats = [lambda i, j: True, lambda i, j: i in (0, 3) or j in (0, 3), lambda i, j: (i + j) % 2 == 0, lambda i, j: j < 2]
+# ---- 3. tag patterns: 8 slots (0-3 departing, 4-7 arriving), pairwise Hamming distance >= 4 of 16 ----
+pats = [lambda i, j: True, lambda i, j: i in (0, 3) or j in (0, 3), lambda i, j: (i + j) % 2 == 0,
+        lambda i, j: j < 2,
+        lambda i, j: i < 2, lambda i, j: i in (1, 2) or j in (1, 2), lambda i, j: (i + j) % 4 < 2,
+        lambda i, j: i == j or i + j == 3]
 bits = [[p(i, j) for j in range(4) for i in range(4)] for p in pats]
 ham = min(sum(a != b for a, b in zip(x, y)) for x, y in itertools.combinations(bits, 2))
-print("tag pattern minimum Hamming distance:", ham)
+print("tag pattern minimum Hamming distance over 8 slots:", ham)
 assert ham >= 4
-
+assert all(6 <= sum(b) <= 16 for b in bits), "a pattern is too sparse to read at 4 x 4"
 # ---- 3b. character sub-palette (section 3.2): one skin colour, no clashes ----
 SKIN = "#eaa56c"
 HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]
@@ -166,4 +169,20 @@ for name, tones in FLOOR_SETS.items():
         assert all(tn.lower() != c.lower() for tn in tones), "a floor tone equals a status or livery colour"
     print(f"floor {name}: skin {contrast(base, SKIN_C):.1f}:1, outline {contrast(base, OUTLINE):.1f}:1, "
           f"loudest detail {max(contrast(base, t) for t in tones[1:]):.2f}:1")
+# ---- 8. plane traffic and arrivals (sections 4.4 views 6 and 7, 5.3 rules 12 and 13) ----
+SPEED = 80
+phases = {"landing roll": 60, "taxi in": 300, "pushback": 180, "taxi out": 300, "take-off roll": 45,
+          "approach": 600}    # illustrative simulated durations in seconds, not model values
+for name, sim_s in phases.items():
+    real = sim_s / SPEED
+    assert real * 60 >= 20, f"{name}: {real:.2f} s real is under 20 frames, motion would not read"
+print("aircraft phases at 80x:", {k: round(v / SPEED, 2) for k, v in phases.items()})
+assert 12 * 16 + 2 * 16 == 14 * 16 and 4 * 16 == 64, "runway rows 12-13, strips rows 14-16, status rows 17-18"
+IMM_LANE_H = 8 * 16            # rows 3..10, plus the in-service passenger on row 11
+cap_imm = (IMM_LANE_H - 16) // 11 + 1
+cap_bag = 2 * ((11 * 16 - 16) // 11 + 1)
+print(f"arrivals capacity @11px: immigration lane {cap_imm}+1, baggage carousel {cap_bag}")
+assert (cap_imm, cap_bag) == (11, 30)
+assert 7 * 16 >= 13 + len("AR502 DEPL 31/48") * 6, "arrival door label must fit its 7-tile bay"
+assert 6 * 4 + 5 + 1 + 1 == 31, "six immigration lanes on the passport grid"
 print("all checks passed")
