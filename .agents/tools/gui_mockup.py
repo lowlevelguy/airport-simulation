@@ -540,7 +540,6 @@ FLOORS = {   # base, alt (checker), grout, fleck-light, fleck-dark
     "warm": ("#7a6563", "#826d6a", "#6c5a5a", "#8d7875", "#665353"),
     "cool": ("#56647f", "#5d6b87", "#4c5972", "#697894", "#48546b"),
     "dusk": ("#4a5670", "#505c77", "#424d65", "#5c6a85", "#3d475d"),
-    "apron": ("#373e4c", "#3b4352", "#313846", "#454d5e", "#2d3441"),
 }
 
 
@@ -680,7 +679,7 @@ def view_gate(cv, st):
 
 
 def view_map(cv, st):
-    tile(cv, 0, 0, 31, 19, TARMAC)
+    surface(cv, 0, VY, VW, VH, "asphalt", 9)
     tile(cv, 0, 0, 2, 19, "#4a4f5c")
     spec = [("1 CHECK-IN", 2, 6, "checkin"), ("2 PASSPORT", 9, 5, "passport"),
             ("3 SECURITY", 15, 5, "security"), ("4 GATES", 21, 6, "board")]
@@ -747,24 +746,75 @@ def view_map(cv, st):
         cv.text(x0 + 4, y0 + 40, FLIGHT_NAMES[k], CREAM)
 
 
+# --- airside surfaces: continuous ground, never tiles (no grout grid) ---------------------
+SURF = {   # base, light grain, dark grain
+    "grass": ("#34433f", "#3b4b46", "#2e3b38"),
+    "concrete": ("#4a5262", "#515a6b", "#434b5a"),
+    "asphalt": ("#373e4c", "#3d4554", "#323845"),
+    "runway": ("#2a2e3a", "#30343f", "#252832"),
+}
+
+
+def surface(cv, x, y, w, h, kind, seed=0):
+    """Fill a pixel rectangle with fine deterministic grain: about 12 % light and 6 % dark pixels."""
+    base, lt, dk = SURF[kind]
+    cv.rect(x, y, w, h, base)
+    for j in range(h):
+        for i in range(w):
+            hsh = ((x + i) * 73856093 ^ (y + j) * 19349663 ^ seed * 83492791) & 0xFFFF
+            hsh = (hsh * 40503) & 0xFFFF
+            r = hsh % 100
+            if r < 12:
+                cv.d.point((x + i, y + j), fill=lt)
+            elif r < 18:
+                cv.d.point((x + i, y + j), fill=dk)
+
+
+def airside(cv):
+    """Ground of the airfield view: grass infield, concrete apron with slab joints and oil stains,
+    asphalt taxilane and connectors with repair patches, runway with rubber at the touchdown zone."""
+    surface(cv, 0, VY, VW, VH, "grass", 1)
+    for k in range(0, VW, 3):                                   # grass tufts: a dark pixel above a light one
+        for j in range(8 * T, 12 * T, 7):
+            hsh = ((k + 5) * 2654435761 ^ (j + 3) * 40503) & 0xFFFF
+            if hsh % 5 == 0:
+                cv.d.point((k + hsh % 3, VY + j + hsh % 5), fill="#2e3b38")
+                cv.d.point((k + hsh % 3, VY + j + hsh % 5 + 1), fill="#3f504a")
+    surface(cv, 0, VY + T, VW, 5 * T, "concrete", 2)            # apron: rows 1..5
+    for jx in range(64, VW, 64):                                # slab joints every 4 tiles
+        cv.rect(jx, VY + T, 1, 5 * T, "#3d4452")
+    cv.rect(0, VY + 3 * T + 8, VW, 1, "#3d4452")
+    for sx in (56 + 16, 56 + 8 * T + 16, 56 + 16 * T + 16, 56 + 24 * T + 16):   # oil stains under the nose wheels
+        cv.rect(sx - 4, VY + 2 * T + 6, 9, 4, "#40475a")
+        cv.rect(sx - 2, VY + 2 * T + 5, 5, 6, "#40475a")
+    surface(cv, 0, VY + 6 * T, VW, 2 * T, "asphalt", 3)         # taxilane: rows 6..7
+    for cx in (3, 22):                                          # connectors: rows 8..11
+        surface(cv, VX + cx * T, VY + 8 * T, 2 * T, 4 * T, "asphalt", 4 + cx)
+        cv.rect(VX + cx * T, VY + 8 * T, 1, 4 * T, "#2e3441")   # darker kerb lines
+        cv.rect(VX + cx * T + 2 * T - 1, VY + 8 * T, 1, 4 * T, "#2e3441")
+    for (px_, py_, pw, ph) in ((200, 6 * T + 3, 28, 9), (330, 7 * T + 2, 20, 10), (60, 6 * T + 5, 14, 6)):
+        cv.rect(px_, VY + py_, pw, ph, "#3a4150")               # repair patches
+    surface(cv, 0, VY + 12 * T, VW, 2 * T, "runway", 5)         # runway: rows 12..13
+    cv.rect(0, VY + 12 * T, VW, 1, CREAM)                       # edge lines
+    cv.rect(0, VY + 14 * T - 1, VW, 1, CREAM)
+    for rx, ry, rw in ((100, 12 * T + 4, 54), (116, 12 * T + 9, 46), (104, 13 * T + 3, 60), (122, 13 * T + 8, 40)):
+        cv.rect(rx, VY + ry, rw, 2, "#23262f")                  # rubber streaks
+    for jx in range(48, VW, 96):                                # runway joints
+        cv.rect(jx, VY + 12 * T + 1, 1, 2 * T - 2, "#23262f")
+
+
 def view_airfield(cv, st):
-    floor(cv, 0, 0, 31, 19, "apron")
+    airside(cv)
     tile(cv, 0, 0, 31, 1, SLATE_M)                              # terminal facade (banner row)
     for k in range(4):
         x0, _ = px(8 * k, 0)
-        if k < 3:
-            tile(cv, 8 * k + 7, 0, 1, 6, "#2f3644")              # bay divider on the apron
         cv.rect(x0 + 52, VY + T, 8, T - 2, SLATE_M, OUT)         # jetway
         cv.text(x0 + 4, VY + 20, f"G{k + 1}", CREAM)
         for dx in (0, 8, 16):                                    # stand guide line
             cv.rect(x0 + 24 + dx * 2, VY + 5 * T + 2, 4, 1, SLATE_L)
-    cv.rect(0, VY + 6 * T, VW, 2 * T, "#3b4352")                 # taxilane (2 tiles)
-    for dx in range(0, VW, 24):
-        cv.rect(dx + 4, VY + 7 * T - 1, 12, 2, "#8b7f3c" if False else SLATE_L)
-    for cx in (3, 22):                                           # connectors to the runway
-        tile(cv, cx, 8, 2, 4, "#3b4352")
-    tile(cv, 0, 12, 31, 2, "#2a2e3a")                            # runway
-    for dx in range(0, VW, 32):                                  # centreline dashes
+    for dx in range(0, VW, 24):                                  # taxilane centre line
+        cv.rect(dx + 4, VY + 7 * T - 1, 12, 2, SLATE_L)
+    for dx in range(0, VW, 32):                                  # runway centre-line dashes
         cv.rect(dx + 8, VY + 13 * T - 1, 16, 2, CREAM)
     for k in range(6):                                           # threshold bars
         cv.rect(4, VY + 12 * T + 2 + k * 5, 8, 2, CREAM)
@@ -806,6 +856,9 @@ def view_airfield(cv, st):
     cv.rect(h2x, hy, 14 * T, T, SLATE_D, OUT)
     cv.text(h2x + 6, hy + 4, "HOLD", CREAM)
     cv.pill(h2x + 6 + 4 * 6 + 8, hy + 3, "1", SLATE_M, CREAM)
+    cv.rect(hx, hy + T, VW, 2 * T, INK)
+    cv.rect(hx + 14 * T, hy, 2 * T, T, INK)
+    cv.rect(h2x + 14 * T, hy, 2 * T, T, INK)
     for n, (slot, lab) in enumerate([(7, "T-4M"), (6, "T-9M")]):
         draw_glyph(cv, hx + 6 + n * 40, hy + T + 4, slot, lab, f"approach {n}")
     draw_glyph(cv, h2x + 6, hy + T + 4, 1, "T-2M", "hold 0")

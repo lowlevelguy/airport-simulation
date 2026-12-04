@@ -41,6 +41,11 @@ wireframed. Documentation and tools only; no GUI code yet.
   (landing roll), 3.75 s (taxi), 2.25 s (pushback), 0.56 s (take-off roll) and 7.5 s
   (approach), all at least 20 frames; an immigration lane shows 11 queued plus 1 in service,
   a carousel 30.
+- **Follow-up, same day (user: ground under aircraft should not be floor tiles):** the airfield
+  had reused the indoor tile floor with grout lines. It now has continuous airside surfaces (grass
+  infield, concrete apron with slab joints and oil stains, asphalt taxilane and connectors with
+  patches, runway with rubber streaks) with per-pixel grain and no grid. `gui_checks.py` asserts
+  the aircraft body contrasts at 3:1 or more with every surface, and that the grain stays quiet.
 - **Open, for the back end:** shared or separate immigration booths, airframe rotation, a
   modelled baggage wait, runway policy (one runway assumed) and the number of active arriving
   flights (4 assumed). The front end works with either answer (data-driven lanes).

@@ -96,8 +96,18 @@ The master palette is locked after the audit. The values below are the working s
 | --- | --- | --- |
 | Warm | Check-in hall | `#7a6563` / `#826d6a` / `#6c5a5a` / `#8d7875` / `#665353` |
 | Cool | Passport, security, gate lounge | `#56647f` / `#5d6b87` / `#4c5972` / `#697894` / `#48546b` |
-| Apron | Airfield view and stands (airside, outdoors) | `#373e4c` / `#3b4352` / `#313846` / `#454d5e` / `#2d3441` |
 | Dusk | Gate boarding-queue columns (darker, so the queue reads as a separate zone) | `#4a5670` / `#505c77` / `#424d65` / `#5c6a85` / `#3d475d` |
+
+**Airside surfaces.** Outdoor ground is **not tiled**: a grid of grout lines would read as an indoor floor. The airfield view (and the apron art elsewhere) uses continuous surfaces with fine per-pixel grain (about `12 %` light and `6 %` dark pixels, from a hash of the pixel position, so it is static) instead:
+
+| Surface | Used for | Base / light grain / dark grain | Extra detail |
+| --- | --- | --- | --- |
+| Grass | Infield, between the taxilane and the runway | `#34433f` / `#3b4b46` / `#2e3b38` | sparse two-pixel tufts |
+| Concrete | Stand apron (rows `1..5`) | `#4a5262` / `#515a6b` / `#434b5a` | slab joints every `4` tiles (`1 px`, `#3d4452`), a faint oil stain under each nose wheel |
+| Asphalt | Taxilane and connectors | `#373e4c` / `#3d4554` / `#323845` | repair patches (`#3a4150`), darker kerb lines on the connectors |
+| Runway | Runway | `#2a2e3a` / `#30343f` / `#252832` | Cream edge lines, rubber streaks at the touchdown zone (`#23262f`), joints every `6` tiles |
+
+All markings use Slate Light or Cream (amber stays reserved for time pressure). The aircraft body (`#c0cbdc`) contrasts with every surface by at least `3:1` and the grain is within `1.35:1` of each base, both asserted in `gui_checks.py`. Text is never drawn on a surface: labels sit on Ink plates and the approach and hold strips on an Ink panel.
 
 Floor detail stays quiet: every detail tone is within a contrast of `1.35:1` of its base, so the floor never competes with a sprite or a status colour, and no floor tone is a status, livery or sprite colour. The floors are scenery and carry no meaning. `gui_checks.py` asserts the detail contrast and the minimum contrast of floors against the Outline and the skin colour.
 

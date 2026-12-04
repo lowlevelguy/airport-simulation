@@ -185,4 +185,12 @@ print(f"arrivals capacity @11px: immigration lane {cap_imm}+1, baggage carousel 
 assert (cap_imm, cap_bag) == (11, 30)
 assert 7 * 16 >= 13 + len("AR502 DEPL 31/48") * 6, "arrival door label must fit its 7-tile bay"
 assert 6 * 4 + 5 + 1 + 1 == 31, "six immigration lanes on the passport grid"
+# ---- 9. airside surfaces (section 3.2, "Airside surfaces") ----
+AIRSIDE = {"grass": ["#34433f", "#3b4b46", "#2e3b38"], "concrete": ["#4a5262", "#515a6b", "#434b5a"],
+           "asphalt": ["#373e4c", "#3d4554", "#323845"], "runway": ["#2a2e3a", "#30343f", "#252832"]}
+for name, (base, lt, dk) in AIRSIDE.items():
+    assert contrast(base, lt) < 1.35 and contrast(base, dk) < 1.35, f"{name}: grain too loud"
+    assert contrast("#c0cbdc", base) >= 3.0, f"{name}: the aircraft body must stand out"
+    assert contrast(CREAM, base) >= 4.5, f"{name}: Cream markings must read"
+print("airside surfaces: aircraft body >= 3:1 and grain <= 1.35:1 on every surface")
 print("all checks passed")
