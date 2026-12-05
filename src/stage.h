@@ -10,9 +10,9 @@
 
 
 /* Configuration ---------------------------------------------------------------------------------*/
-#define STAGE_CHECK_IN_LANE_COUNT			(12u)
-#define STAGE_DEPARTURE_PASSPORT_LANE_COUNT	(6u)
-#define STAGE_DEPARTURE_SECURITY_LANE_COUNT (4u)
+#define STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT	(3u)
+#define STAGE_DEPARTURE_PASSPORT_LANE_COUNT		(6u)
+#define STAGE_DEPARTURE_SECURITY_LANE_COUNT 	(4u)
 
 
 /* Types -----------------------------------------------------------------------------------------*/

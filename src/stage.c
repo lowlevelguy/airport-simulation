@@ -12,6 +12,8 @@
 #include "random.h"
 
 /* Macros ----------------------------------------------------------------------------------------*/
+#define STAGE_CHECK_IN_LANE_COUNT \
+	(STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT * FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT)
 #define LANE_SIZE		(20u)
 #define CHECK_IN_MEAN_SERVICE_SECONDS	(300.0f)
 #define PASSPORT_MEAN_SERVICE_SECONDS	(180.0f)
