@@ -3,20 +3,10 @@
 #include <stdint.h>
 
 #include "clock.h"
-
-
-/* Configuration ---------------------------------------------------------------------------------*/
-#define GATE_WAITING_AREA_CAPACITY	(60u)
+#include "gate_waiting_area.h"
 
 
 /* Types -----------------------------------------------------------------------------------------*/
-struct passenger;
-
-typedef struct {
-	struct passenger *passengers[GATE_WAITING_AREA_CAPACITY];
-	uint8_t passenger_count;
-} gate_waiting_area_t;
-
 typedef struct {
 	uint8_t id;
 	uint8_t registrations_count;
@@ -38,3 +28,12 @@ typedef struct {
  */
 void flight_init(flight_t* flight, uint8_t id, uint8_t registrations_count,
 		tick_t departure_time);
+
+/**
+ * @brief Deinitialises a flight's gate waiting area.
+ *
+ * @param flight: flight whose gate waiting area should be deinitialised
+ *
+ * @warning The gate waiting area must not be in use by another thread.
+ */
+void flight_deinit(flight_t* flight);

@@ -1,6 +1,4 @@
 #include <assert.h>
-#include <stddef.h>
-
 #include "flight.h"
 
 
@@ -13,9 +11,11 @@ void flight_init(flight_t* flight, uint8_t id, uint8_t registrations_count,
 	flight->id = id;
 	flight->registrations_count = registrations_count;
 	flight->departure_time = departure_time;
-	flight->gate_waiting_area.passenger_count = 0u;
+	gate_waiting_area_init(&flight->gate_waiting_area);
+}
 
-	for (uint8_t i = 0u; i < GATE_WAITING_AREA_CAPACITY; i++) {
-		flight->gate_waiting_area.passengers[i] = NULL;
-	}
+void flight_deinit(flight_t* flight) {
+	assert(flight != NULL);
+
+	gate_waiting_area_deinit(&flight->gate_waiting_area);
 }

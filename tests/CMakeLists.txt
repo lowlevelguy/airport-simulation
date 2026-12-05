@@ -285,6 +285,9 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
 		${CMAKE_SOURCE_DIR}/src/flight.c
+		${CMAKE_SOURCE_DIR}/src/gate_waiting_area.c
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src
+	LIBS
+		Threads::Threads
 )
