@@ -244,3 +244,12 @@ add_cmock_test(
 	LIBS
 		Threads::Threads
 )
+
+add_cmock_test(
+	NAME test_gui_layout
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_layout.c
+		${CMAKE_SOURCE_DIR}/src/gui/gui_layout.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/gui
+)

@@ -66,7 +66,7 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 ## 5. Technical notes
 
 - Graphics library: **Raylib (`6.2`) in C11**, isolated behind a thin pointer-based `gfx_backend` wrapper (see [the frontend plan §2](frontend-plan.md#2-graphics-library-decision)).
-- Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via a `RenderTexture2D` with `TEXTURE_FILTER_POINT` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
+- Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via an integer-zoom `Camera2D` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
 - Executables: the back end and the front end are two separate executables (separate CMake targets, separate processes). The front end target is optional in the build, so back-end builds, tests and sanitizer runs never need the graphics library.
 - Front-end threads: the rendering loop on the main thread (Raylib/OpenGL requires this), and one communication thread that applies the stream from the back end to the model of the airport. The render loop copies a snapshot of the model under a mutex once per frame.
 - The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.

@@ -7,6 +7,40 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-05 — GUI scaffolding
+
+First code on the `gui` branch. Kept deliberately small.
+
+- **Build:** `-DSIM_BUILD_GUI=ON` adds `src/gui/` (off by default, so the back end and its tests
+  never fetch raylib). raylib 6.2 comes from `FetchContent`, pinned to the tag. `-DSIM_GUI_PLATFORM=Memory`
+  selects raylib's headless software renderer.
+- **Files:** `gfx_backend.h` (7 functions: open, close, should-close, frame begin and end, rect,
+  screenshot) with `gfx_raylib.c` the only file that includes `<raylib.h>`; `gui_layout.h/.c` (the
+  screen partition and the queue pitch and capacity maths, pure); `gui_palette.h`; `main_gui.c` (a
+  60 FPS loop that draws the partition and a sample queue; `--frames N` and `--screenshot FILE`
+  for headless runs). Nothing else from section 6.1 of the frontend plan yet.
+- **Tests:** `test_gui_layout` (capacities 18, 17, 15; the 14, 13, 12 gait limits; sprites never leave
+  the lane for 1..240 passengers; the partition) and, on the Memory platform, `gui_render` plus
+  `gui_golden`, a byte comparison with `tests/gui/golden/smoke.png`. Passes plain and under
+  ASan and UBSan, with no warnings under `sim_warnings`. `-Wno-aggregate-return` applies to
+  `gfx_raylib.c` only.
+- **Decisions found by running it:**
+  - raylib already has a software platform, so the planned `gfx_soft.c` second backend is
+    dropped (plan updated).
+  - The first smoke test passed on a blank image, which is why the golden comparison exists.
+  - An offscreen `RenderTexture2D` reads back blank on that platform and its screen read-back
+    is upside down and BGRA. The canvas is now drawn to the window under an integer-zoom
+    `Camera2D` (no render texture), and the read-back quirks are fixed in the Memory-only
+    branch of `gfx_save_screenshot`.
+  - `libm` must be linked explicitly on the Memory platform.
+- **MISRA 17.7 and `(void)`:** none needed so far, so `.agents/STYLES.md` is untouched. When the
+  model code starts locking mutexes, drop rule 17.7 as the user asked, in the same way as
+  iteration 1 (identical edit, so the merge is clean).
+- Not verified: the Desktop platform (no GL or display in this environment); only the
+  shared drawing code and the Memory platform were run.
+
+---
+
 ## 2026-12-04 — Plane traffic and arrivals added to the GUI plan
 
 User observed that plane traffic and arrivals had been forgotten. Iteration 1 leaves both

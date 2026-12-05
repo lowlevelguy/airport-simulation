@@ -39,7 +39,7 @@ Raylib is isolated behind `gfx_backend.h` (section 6), so replacing it later tou
 
 | Criterion | Raylib `6.2` (chosen) | SDL2 (+ `SDL2_image` / `SDL2_ttf`) | GLFW + OpenGL / Cairo |
 | --- | --- | --- | --- |
-| **Pixel-art integer scaling** | Built-in `RenderTexture2D` + `TEXTURE_FILTER_POINT` | `SDL_RenderSetLogicalSize` + `SDL_RenderSetIntegerScale` | Manual FBO + quad shader (OpenGL) or CPU blitting (Cairo) |
+| **Pixel-art integer scaling** | Built-in integer-zoom `Camera2D` (nearest-neighbour sprites) | `SDL_RenderSetLogicalSize` + `SDL_RenderSetIntegerScale` | Manual FBO + quad shader (OpenGL) or CPU blitting (Cairo) |
 | **Fonts and UI primitives** | Built-in `rtext`, PNG loading (`LoadTexture`), 9-slice (`DrawTextureNPatch`), atlas rectangles (`DrawTexturePro`) | Image and font loading need the separate `SDL2_image` and `SDL2_ttf` (and FreeType), each pinned through `FetchContent` | Image loading, atlas blitting, 9-slice and font rendering written from scratch |
 | **C11 and CMake fit** | Native C API, single header `raylib.h`, self-contained `FetchContent` | C API, several chained dependencies | High boilerplate |
 | **Threading model** | Window and GL calls on the main thread, matching [the broad plan](plan.md#5-technical-notes) | Render calls on the main thread | Render calls on the main thread |
@@ -49,7 +49,7 @@ Raylib is isolated behind `gfx_backend.h` (section 6), so replacing it later tou
 `CMakeLists.txt` enables strict warnings on `sim_warnings` (including `-Waggregate-return`, `-Wdouble-promotion` and `-Wfloat-equal`), while Raylib's public C API passes and returns small structs by value (`Vector2`, `Rectangle`, `Color`, `Texture2D`). To preserve strict checking across our own code:
 
 - **Thin platform boundary (`src/gui/gfx_backend.h` + `src/gui/gfx_raylib.c`):** only `gfx_raylib.c` includes `<raylib.h>` and compiles with `-Wno-aggregate-return` (plus `-Wno-float-equal` / `-Wno-double-promotion` if needed). All other `src/gui/*.c` files use pointer-based `gfx_*` wrappers and compile cleanly against the full `sim_warnings` target.
-- **A second implementation of the boundary, `gfx_soft.c`:** a software rasteriser that draws rectangles, atlas blits and bitmap text into an RGBA buffer and writes a PNG. It needs no window, GL driver or display, so the **whole** drawing code (views, HUD, banners) runs headless under the sanitizers and in CI, and its output can be compared pixel for pixel with committed golden images. This is the mechanism that enforces "no overlap, no clipping" after the mock-ups are replaced by real code, and it doubles as a screenshot tool.
+- **Headless rendering through raylib's own `Memory` platform** (`-DSIM_GUI_PLATFORM=Memory`): a software renderer that needs no window, GL driver or display. The **whole** drawing code (views, HUD, banners) therefore runs headless under the sanitizers and in CI, and a screenshot can be compared byte for byte with a committed golden image. This is the mechanism that enforces "no overlap, no clipping" after the mock-ups are replaced by real code. It replaces the second backend (`gfx_soft.c`) that an earlier draft planned: the scaffold showed that raylib already provides one, and writing a second rasteriser would be extra code to keep in step with the real one. Known quirks, handled in `gfx_raylib.c` only: its screen read-back is upside down and BGRA, and an offscreen `RenderTexture2D` reads back blank, which is why the canvas is drawn to the window under an integer-zoom `Camera2D` instead of a render texture.
 - **Headless unit testability:** layout calculations, queue-slot positioning, hit-testing, banner queuing and animation state machines live in pure C11 modules (`gui_layout`, `gui_anim`, `gui_hud`) with zero Raylib dependency. They run under `asan`, `tsan`, `valgrind` and `helgrind` via Unity/CMock.
 - **Static allocation rule (SDD-15):** textures and fonts are loaded once in `gui_init()` and unloaded in `gui_deinit()`. No `malloc`/`free` occurs in the per-frame update or render loop.
 
@@ -429,7 +429,7 @@ src/
     ├── main_gui.c          # Main thread entry point, window lifecycle, 60 FPS loop
     ├── gfx_backend.h       # Thin pointer-based rendering and input abstraction (STYLES-clean)
     ├── gfx_raylib.c        # Raylib 6.2 implementation (ONLY file including <raylib.h>)
-    ├── gfx_soft.c          # Software rasteriser: headless screenshots and golden-image tests
+    ├── gui_palette.h       # Shared palette as 0xRRGGBB
     ├── gui_assets.h/.c     # Texture, atlas and font loading and manifest validation (startup only)
     ├── gui_model_view.h    # Read-only snapshot types and gui_model_read_snapshot() contract
     ├── gui_app.h/.c        # Top-level UI state (active view, selection, hover, banners)
@@ -446,7 +446,7 @@ tests/
     ├── test_gui_layout.c   # Capacity table, slot coordinates, hit-testing, window mapping
     ├── test_gui_anim.c     # Pool bounds, easing, entry walk, ghost expiry, resync snapping
     ├── test_gui_hud.c      # Countdown rounding, bar segments, banner FIFO, card stats
-    └── test_gui_golden.c   # Every view rendered through gfx_soft, compared with goldens
+    └── test_gui_golden.c   # Every view rendered on the Memory platform, compared with goldens
 ```
 
 ### 6.2 Boundary with the Excluded Communication Layer
@@ -514,7 +514,7 @@ Aligned with [the broad GUI plan](plan.md#1-process), implementation proceeds in
 
 | Stage | Scope | Done criteria |
 | --- | --- | --- |
-| **1. Prototype** | `gfx_backend` with both implementations, the `640 x 360` integer-scaled canvas, top bar and four flight cards, rectangle-drawn Global Map and check-in view wired to `gui_model_read_snapshot` | Window opens at `2x` (`1280 x 720`), scales crisply on resize, tabs `1`-`5` switch views, rectangles move accurately for one flight; `gfx_soft` produces PNGs that match the committed wireframe layout |
+| **1. Prototype** | `gfx_backend` over raylib, the `640 x 360` integer-scaled canvas, top bar and four flight cards, rectangle-drawn Global Map and check-in view wired to `gui_model_read_snapshot` | Window opens at `2x` (`1280 x 720`), scales crisply on resize, tabs `1`-`5` switch views, rectangles move accurately for one flight; the Memory platform produces PNGs that match the committed wireframe layout |
 | **2. Vertical slice** | **Asset audit gate** (3.1) passed and `ASSETS.md` filled; `gui_assets`; custom check-in and aircraft sprites; Global Map, check-in hall, HUD and banners for one flight | Real `16 x 16` art with no blur, live countdown and progress bar, banners fire at `T-180` and `T-60`, font acceptance test passed, `test_gui_*` pass under `asan`, `tsan`, `valgrind` and `helgrind` |
 | **3. Production** | Custom passport booth, security arch, gate furniture and all passenger variants; all four interior views, up to four flights (`240` passengers), hover and click inspector | All five views legible at `N = 60` with four flights, golden images committed for every view, flight highlight works across shared queues |
 | **3b. Plane traffic and arrivals** | Synthetic feed (6.3); airfield and arrivals views, arrival cards, map strip and pills, `8` tag patterns; capability handling | Views `6` and `7` match the committed wireframes, capability bits switch every dependent element on and off, golden images for both views, the aircraft motion test of rule 12 (clamping, stepped mode) passes headless. Needs no back-end change |
