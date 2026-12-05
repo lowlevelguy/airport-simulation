@@ -88,7 +88,8 @@ void stages_init(void);
 
 #ifdef BUILD_TESTING
 /**
- * @brief Stops the started servers and releases stage resources.
+ * @brief Stops the started servers, drains their queues downstream and releases stage resources.
+ * Security completions are handed to each passenger's flight gate waiting area.
  *
  * @note Test-only: production has no teardown path.
  */

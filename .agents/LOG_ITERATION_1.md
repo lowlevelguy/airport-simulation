@@ -5,6 +5,17 @@ Newest first.
 
 ---
 
+## 2026-12-05 — merge: gate waiting areas into the independent-server stage
+
+Resolved the merge of the remote gate-area commits with our stage refactor. Kept the
+four independent servers, no `kind`, direct `clock_set_alarm` assertions, `QUEUE_SIZE`
+and test-only teardown. Ported the remote handoff into `security_server()` via
+`gate_waiting_area_add()`, started the security server, and converted
+`test_lane_servers` to `flight_init()` plus gate-area assertions. `stages_deinit()`
+now drains security too. Full debug suite 13/13.
+
+---
+
 ## 2026-12-05 — clock/stage: explicit ceil cast, no wait helper
 
 The `int64_t`→`float` conversion came from `CEIL()` in `clock.h`: it compared `x`

@@ -1,4 +1,3 @@
-#include <sched.h>
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -29,9 +28,8 @@ static passenger_t passengers[TEST_PASSENGER_COUNT];
  */
 clock_status_e clock_set_alarm(tick_t duration) {
 	if (duration > 0u) {
-		(void)atomic_fetch_add_explicit(&alarm_count, 1u, memory_order_relaxed);
-		(void)atomic_fetch_add_explicit(&fake_tick_count, duration, memory_order_relaxed);
-		return CLOCK_STATUS_OK;
+		atomic_fetch_add_explicit(&alarm_count, 1u, memory_order_relaxed);
+		atomic_fetch_add_explicit(&fake_tick_count, duration, memory_order_relaxed);
 	}
 	return CLOCK_STATUS_OK;
 }
@@ -46,36 +44,51 @@ tick_t clock_get_tick_count(void) {
 }
 
 
-/* Unit tests -----------------------------------------------------------------------------------*/
+/* Helper functions ------------------------------------------------------------------------------*/
 /**
- * @brief Returns the total occupancy of all security lanes.
- *
- * @return number of passengers waiting in security
+ * @brief Returns the passenger count in the flight's gate waiting area.
  */
-static uint16_t security_queue_size(void) {
-	uint16_t size = 0u;
-	for (uint8_t i = 0u; i < departure_security_stage.lane_count; i++) {
-		size = (uint16_t)(size + departure_security_stage.lanes[i].queue.size);
-	}
+static uint8_t gate_waiting_area_size(void) {
+	pthread_mutex_lock(&flight.gate_waiting_area.mutex);
+	uint8_t size = flight.gate_waiting_area.passenger_count;
+	pthread_mutex_unlock(&flight.gate_waiting_area.mutex);
+
 	return size;
 }
 
 /**
- * @brief Checks that check-in and passport servers each serve a passenger and forward it onward.
+ * @brief Checks whether the flight gate area contains @p passenger.
  */
-void test_check_in_and_passport_servers_forward_passenger_to_security(void) {
+static bool gate_waiting_area_contains(const passenger_t* passenger) {
+	bool found = false;
+
+	pthread_mutex_lock(&flight.gate_waiting_area.mutex);
+	for (uint8_t i = 0u; i < flight.gate_waiting_area.passenger_count; i++) {
+		if (flight.gate_waiting_area.passengers[i] == passenger) {
+			found = true;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&flight.gate_waiting_area.mutex);
+
+	return found;
+}
+
+
+/* Unit tests -----------------------------------------------------------------------------------*/
+/**
+ * @brief Checks that check-in, passport and security servers hand passengers to the gate area.
+ */
+void test_all_stage_servers_forward_passengers_to_gate_area(void) {
 	const router_params_t check_in_groups[TEST_PASSENGER_COUNT] = {
 		{.lane_group_offset = 0u, .lane_group_size = 1u},
 		{.lane_group_offset = 1u, .lane_group_size = 1u},
 		{.lane_group_offset = 2u, .lane_group_size = 1u},
 	};
-	uint32_t spins = 0u;
 	router_status_e route_status = ROUTER_STATUS_OK;
-	
-	flight.id = 1u;
-	flight.registrations_count = 1u;
+
 	/* Keep the passengers inside the check-in window (T-180 to T-60). */
-	flight.departure_time = STAGE_MINUTES_TO_TICKS(120u);
+	flight_init(&flight, 1u, TEST_PASSENGER_COUNT, STAGE_MINUTES_TO_TICKS(120u));
 	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
 		passengers[i].id = i;
 		passengers[i].flight = &flight;
@@ -86,45 +99,41 @@ void test_check_in_and_passport_servers_forward_passenger_to_security(void) {
 	stages_init();
 	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
 		route_status = check_in_stage.router(&check_in_stage, &passengers[i],
-				&check_in_groups[i]);
+			&check_in_groups[i]);
 		if (route_status != ROUTER_STATUS_OK) {
 			break;
 		}
 	}
-
-	while ((route_status == ROUTER_STATUS_OK) &&
-			(security_queue_size() < TEST_PASSENGER_COUNT) &&
-			(spins < 1000000u)) {
-		(void)sched_yield();
-		spins++;
-	}
-	const bool reached_security = security_queue_size() == TEST_PASSENGER_COUNT;
-	const uint32_t alarms_observed = atomic_load_explicit(&alarm_count, memory_order_relaxed);
-	const tick_t ticks_observed = atomic_load_explicit(&fake_tick_count, memory_order_relaxed);
 	stages_deinit();
 
+	bool all_passengers_reached_gate = gate_waiting_area_size() == TEST_PASSENGER_COUNT;
+	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
+		if (gate_waiting_area_contains(&passengers[i]) == false) {
+			all_passengers_reached_gate = false;
+		}
+	}
+	const uint32_t alarms_observed = atomic_load_explicit(&alarm_count, memory_order_relaxed);
+	const tick_t ticks_observed = atomic_load_explicit(&fake_tick_count, memory_order_relaxed);
+	flight_deinit(&flight);
+
 	TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, route_status);
-	TEST_ASSERT_TRUE(reached_security);
-	TEST_ASSERT_EQUAL_UINT32(2u * TEST_PASSENGER_COUNT, alarms_observed);
+	TEST_ASSERT_TRUE(all_passengers_reached_gate);
+	TEST_ASSERT_EQUAL_UINT32(3u * TEST_PASSENGER_COUNT, alarms_observed);
 	TEST_ASSERT_TRUE(ticks_observed > 0u);
 }
 
 
-/* Unity harness -------------------------------------------------------------------------------*/
-/**
- * @brief Unity setup hook; stage state is initialised inside the test.
- */
+/* Unity harness ---------------------------------------------------------------------------------*/
 void setUp(void) {
 }
 
-/**
- * @brief Unity teardown hook; stage state is released inside the test.
- */
 void tearDown(void) {
 }
 
 int main(void) {
 	UNITY_BEGIN();
-	RUN_TEST(test_check_in_and_passport_servers_forward_passenger_to_security);
+
+	RUN_TEST(test_all_stage_servers_forward_passengers_to_gate_area);
+
 	return UNITY_END();
 }

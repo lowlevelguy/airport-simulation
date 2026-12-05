@@ -253,6 +253,7 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/stage.c
 		${CMAKE_SOURCE_DIR}/src/queue.c
 		${CMAKE_SOURCE_DIR}/src/random.c
+		${CMAKE_SOURCE_DIR}/src/gate_waiting_area.c
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/clock.h
 	INCLUDES
@@ -271,6 +272,8 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/stage.c
 		${CMAKE_SOURCE_DIR}/src/queue.c
 		${CMAKE_SOURCE_DIR}/src/random.c
+		${CMAKE_SOURCE_DIR}/src/flight.c
+		${CMAKE_SOURCE_DIR}/src/gate_waiting_area.c
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src
 	COMPILE_DEFS
@@ -278,4 +281,16 @@ add_cmock_test(
 	LIBS
 		Threads::Threads
 		m
+)
+
+add_cmock_test(
+	NAME test_flight
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
+		${CMAKE_SOURCE_DIR}/src/flight.c
+		${CMAKE_SOURCE_DIR}/src/gate_waiting_area.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+	LIBS
+		Threads::Threads
 )

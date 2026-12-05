@@ -1,9 +1,11 @@
 #include <assert.h>
 #include <stdatomic.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #include "stage.h"
 #include "clock.h"
+#include "gate_waiting_area.h"
 #include "passenger.h"
 #include "queue.h"
 #include "random.h"
@@ -324,7 +326,13 @@ STATIC void* security_server(void* params) {
 		(void)status;
 		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 			memory_order_relaxed);
-		lane_forward_passenger(&gate_stage, passenger);
+		if (passenger->flight == NULL) {
+			abort();
+		}
+		if (gate_waiting_area_add(&passenger->flight->gate_waiting_area, passenger)
+				!= GATE_WAITING_AREA_STATUS_OK) {
+			abort();
+		}
 	}
 
 	return NULL;
@@ -438,9 +446,10 @@ void stages_init(void) {
 	stage_init_lanes(gate_stage.lanes, gate_lane_buffers, gate_stage.lane_count,
 		STAGE_GATE_MEAN_SERVICE_SECONDS * 1000.0f);
 
-	// Security and gate servers start once their upstream stages are driven by flights.
+	// The gate server starts once its waiting-area release path is driven by flights.
 	stage_start_servers(&check_in_stage, check_in_server);
 	stage_start_servers(&departure_passport_stage, passport_server);
+	stage_start_servers(&departure_security_stage, security_server);
 }
 
 
@@ -494,6 +503,8 @@ void stages_deinit(void) {
 	stage_join_servers(&check_in_stage);
 	stage_request_stop(&departure_passport_stage);
 	stage_join_servers(&departure_passport_stage);
+	stage_request_stop(&departure_security_stage);
+	stage_join_servers(&departure_security_stage);
 
 	stage_deinit_lanes(&check_in_stage);
 	stage_deinit_lanes(&departure_passport_stage);
