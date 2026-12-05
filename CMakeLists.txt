@@ -88,5 +88,5 @@ else ()
 endif ()
 
 if (SIM_BUILD_GUI)
-	add_subdirectory(src/gui)
+	add_subdirectory(src/frontend)
 endif ()

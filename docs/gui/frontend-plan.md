@@ -48,7 +48,7 @@ Raylib is isolated behind `gfx_backend.h` (section 6), so replacing it later tou
 
 `CMakeLists.txt` enables strict warnings on `sim_warnings` (including `-Waggregate-return`, `-Wdouble-promotion` and `-Wfloat-equal`), while Raylib's public C API passes and returns small structs by value (`Vector2`, `Rectangle`, `Color`, `Texture2D`). To preserve strict checking across our own code:
 
-- **Thin platform boundary (`src/gui/gfx_backend.h` + `src/gui/gfx_raylib.c`):** only `gfx_raylib.c` includes `<raylib.h>` and compiles with `-Wno-aggregate-return` (plus `-Wno-float-equal` / `-Wno-double-promotion` if needed). All other `src/gui/*.c` files use pointer-based `gfx_*` wrappers and compile cleanly against the full `sim_warnings` target.
+- **Thin platform boundary (`src/frontend/gfx_backend.h` + `src/frontend/gfx_raylib.c`):** only `gfx_raylib.c` includes `<raylib.h>` and compiles with `-Wno-aggregate-return` (plus `-Wno-float-equal` / `-Wno-double-promotion` if needed). All other `src/frontend/*.c` files use pointer-based `gfx_*` wrappers and compile cleanly against the full `sim_warnings` target.
 - **Headless rendering through raylib's own `Memory` platform** (`-DSIM_GUI_PLATFORM=Memory`): a software renderer that needs no window, GL driver or display. The **whole** drawing code (views, HUD, banners) therefore runs headless under the sanitizers and in CI, and a screenshot can be compared byte for byte with a committed golden image. This is the mechanism that enforces "no overlap, no clipping" after the mock-ups are replaced by real code. It replaces the second backend (`gfx_soft.c`) that an earlier draft planned: the scaffold showed that raylib already provides one, and writing a second rasteriser would be extra code to keep in step with the real one. Known quirks, handled in `gfx_raylib.c` only: its screen read-back is upside down and BGRA, and an offscreen `RenderTexture2D` reads back blank, which is why the canvas is drawn to the window under an integer-zoom `Camera2D` instead of a render texture.
 - **Headless unit testability:** layout calculations, queue-slot positioning, hit-testing, banner queuing and animation state machines live in pure C11 modules (`gui_layout`, `gui_anim`, `gui_hud`) with zero Raylib dependency. They run under `asan`, `tsan`, `valgrind` and `helgrind` via Unity/CMock.
 - **Static allocation rule (SDD-15):** textures and fonts are loaded once in `gui_init()` and unloaded in `gui_deinit()`. No `malloc`/`free` occurs in the per-frame update or render loop.
@@ -425,8 +425,8 @@ At `80x`, check-in takes `3.75 s` of real time, passport `2.25 s`, security `0.2
 
 ```text
 src/
-└── gui/
-    ├── main_gui.c          # Main thread entry point, window lifecycle, 60 FPS loop
+└── frontend/
+    ├── main.c              # Main thread entry point, window lifecycle, 60 FPS loop
     ├── gfx_backend.h       # Thin pointer-based rendering and input abstraction (STYLES-clean)
     ├── gfx_raylib.c        # Raylib 6.2 implementation (ONLY file including <raylib.h>)
     ├── gui_palette.h       # Shared palette as 0xRRGGBB
@@ -501,9 +501,9 @@ Iteration 1 models neither (it covers departing passengers only, with mocked dep
 
 ### 6.4 Static Memory and `STYLES.md` Compliance
 
-- All files under `src/gui/` follow `.agents/STYLES.md` (C11, tabs, K&R braces, 100-column limit, `STATIC`, Doxygen on every function, British English comments, the adopted MISRA C:2012 subset).
+- All files under `src/frontend/` follow `.agents/STYLES.md` (C11, tabs, K&R braces, 100-column limit, `STATIC`, Doxygen on every function, British English comments, the adopted MISRA C:2012 subset).
 - Animation pools are compile-time arrays (`MAX_PAX = 240`, `MAX_GHOSTS = 128`, `MAX_WALKERS = 64`, `MAX_BANNERS = 8`) with `_Static_assert` bounds. The worst-case concurrent entry walks (about `50` per second for `250 ms`) stay well under `64`.
-- The GUI is its own executable target (name to be chosen, for example `airport_gui`), separate from the back-end executable. Only this target compiles `src/gui/` and links Raylib; the back-end target neither links it nor depends on it.
+- The GUI is its own executable target (name to be chosen, for example `airport_gui`), separate from the back-end executable. Only this target compiles `src/frontend/` and links Raylib; the back-end target neither links it nor depends on it.
 - CMake guards the GUI executable behind `option(BUILD_GUI "Build the GUI front end" OFF)` (or a dedicated preset), so headless back-end unit tests and sanitizer runs stay fast and self-contained. The `gfx_soft` golden tests build without the option, because they need no graphics library.
 
 ---

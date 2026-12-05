@@ -15,7 +15,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(raylib)
 
 add_executable(airport_gui
-	main_gui.c
+	main.c
 	gfx_raylib.c
 	gui_layout.c
 )

@@ -7,6 +7,28 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-05 — Move `src/gui` to `src/frontend` and verify Desktop + Memory builds
+
+Moved the front-end scaffolding from `src/gui/` to `src/frontend/`, renamed
+`main_gui.c` to `main.c`, and updated `CMakeLists.txt`, `src/frontend/CMakeLists.txt`,
+`tests/CMakeLists.txt`, and `docs/gui/frontend-plan.md` to match.
+
+Verification:
+
+- **Standard presets (`debug`, `asan`, `tsan`, `valgrind`, `helgrind`):** all 5 pass
+  `11/11` (`test_gui_layout` plus all 10 back-end tests) with zero warnings.
+- **Raylib `Memory` platform (`-DSIM_BUILD_GUI=ON -DSIM_GUI_PLATFORM=Memory`):** passes
+  `13/13` (`test_gui_layout`, `gui_render`, `gui_golden`, and all 10 back-end tests).
+- **Raylib `Desktop` platform (`-DSIM_BUILD_GUI=ON -DSIM_GUI_PLATFORM=Desktop`):** builds
+  cleanly with zero warnings, runs under X11 + OpenGL 3.3 (Mesa Intel) in both
+  `--frames 30` windowed mode and `--frames 10 --screenshot` mode, and passes `11/11`
+  CTest targets. On this host's tiling window manager (`1898 x 1025` tiled size),
+  `Camera2D` integer zoom selects `2x` (`1280 x 720` centred at `(309, 152)` with
+  black bars), and downsampling the cropped `2x` region matches `tests/gui/golden/smoke.png`
+  pixel-for-pixel (`diff_bbox = None`).
+
+---
+
 ## 2026-12-05 — GUI scaffolding
 
 First code on the `gui` branch. Kept deliberately small.
