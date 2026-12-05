@@ -81,8 +81,8 @@ extern stage_t departure_security_stage;
 void stages_init(void);
 
 /**
- * @brief Stops the check-in servers, drains their queues into passport control, drains passport
- * servers into security, and releases stage resources.
+ * @brief Stops and drains check-in, passport-control and security servers before releasing stage
+ * resources. Security completions are handed to each passenger's flight gate waiting area.
  *
  * @note No new passengers may be routed after this function starts.
  */

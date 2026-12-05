@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #include "stage.h"
 #include "clock.h"
@@ -235,9 +236,14 @@ STATIC void lane_forward_passenger(const lane_t* lane, const passenger_t* passen
 			next_stage = &departure_security_stage;
 			break;
 		case STAGE_KIND_SECURITY:
-			// Gate-buffer handoff is implemented with the gate module.
-			assert(false);
-			break;
+			if (passenger->flight == NULL) {
+				abort();
+			}
+			if (gate_waiting_area_add(&passenger->flight->gate_waiting_area, passenger) !=
+					GATE_WAITING_AREA_STATUS_OK) {
+				abort();
+			}
+			return;
 		default:
 			assert(false);
 			break;
@@ -398,9 +404,9 @@ void stages_init(void) {
 	stage_init_lanes(departure_security_stage.lanes, departure_security_lane_buffers,
 			departure_security_stage.lane_count, STAGE_KIND_SECURITY);
 
-	// Security servers start when the gate-buffer completion path is implemented.
 	stage_start_servers(&check_in_stage);
 	stage_start_servers(&departure_passport_stage);
+	stage_start_servers(&departure_security_stage);
 }
 
 void stages_deinit(void) {
@@ -409,6 +415,8 @@ void stages_deinit(void) {
 	stage_join_servers(&check_in_stage);
 	stage_request_stop(&departure_passport_stage);
 	stage_join_servers(&departure_passport_stage);
+	stage_request_stop(&departure_security_stage);
+	stage_join_servers(&departure_security_stage);
 
 	stage_deinit_lanes(&check_in_stage);
 	stage_deinit_lanes(&departure_passport_stage);
