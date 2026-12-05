@@ -52,7 +52,7 @@ The front end has one global view, one interior view per departure stage, an air
 | Security | 4 lanes shared by all flights, each with its own line |
 | Gate area | Up to 4 gate waiting areas with their seated passengers, and one boarding lane per flight with its line |
 | Airfield | The runway as a shared resource, the 4 stands, the taxilane and connectors, every aircraft reported, and the approach and holding queues for the runway (capability `AIRCRAFT`) |
-| Arrivals | Arriving flights' doors, the immigration lanes, baggage claim and the curb exit, with the passengers of arriving flights flowing from the aircraft to the curb (capability `ARRIVALS`) |
+| Arrivals | Arriving flights' doors, the passport lanes and the curb exit (no baggage claim, as departing passengers carry no baggage), with the passengers of arriving flights flowing from the aircraft to the curb (capability `ARRIVALS`) |
 
 **Persistent HUD:** simulation clock; flight cards (identifier, scheduled departure, countdown, registered passengers N, boarded and missed counts); banners for check-in opens and closes, boarding opens and gate closes; the arrivals counters (passengers in the arrivals flow, aircraft on the airfield, passengers out); and, while the airfield or arrivals view is open, cards for the arriving flights in place of the departing ones.
 
@@ -120,7 +120,7 @@ It is one thread (proposed), waiting on the ring with a timeout equal to the hea
 Front-end design choices (graphics library, sprite sourcing and custom-asset rules, `640 x 360` exact layout, `60 FPS` target, and `80x` animation behaviour) are now settled in [the frontend plan](frontend-plan.md). Remaining open items on the back-end/protocol side and shared semantics:
 
 - **Inter-stage transitions (back-end semantics):** whether the back end keeps instantaneous stage transitions (SDD-02) or adds a simulated delay. On the front end, [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed) keeps logical state authoritative while showing brief non-blocking walkway couriers and `180 ms` exit pops.
-- **Plane traffic and arrivals model** (back-end semantics, *proposed* in [the frontend plan §6.3](frontend-plan.md#63-plane-traffic-and-arrivals-what-the-back-end-would-report)): shared or separate immigration booths, whether an airframe arrives and then departs, a modelled baggage wait, the runway policy (one shared runway assumed) and the number of active arriving flights (4 assumed).
+- **Plane traffic and arrivals model** (back-end semantics, *proposed* in [the frontend plan §6.3](frontend-plan.md#63-plane-traffic-and-arrivals-what-the-back-end-would-report)): shared or separate passport booths, whether an airframe arrives and then departs, the runway policy (one shared runway assumed) and the number of active arriving flights (4 assumed).
 - **Message and event list:** the header layout, the message types, the state-change events and the layout of the full state are still to be defined.
 - **Overflow policy details:** the ring buffer size, and the periods of the heartbeat and the full state.
 - **Missed and sent-back passengers:** exact back-end send-back rule depends on iteration 1; front-end missed-passenger pop/counter behaviour is specified in [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed).

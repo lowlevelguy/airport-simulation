@@ -17,8 +17,7 @@ wireframed. Documentation and tools only; no GUI code yet.
   airfield shows the single runway as a *shared resource* with queues for it (approach and
   hold strips of plane glyphs), the four stands above the gate bays, a taxilane, two connectors
   and every aircraft reported. The arrivals view mirrors the departure grammar (flow is down,
-  away from the aircraft): door strip, six immigration lanes on the passport grid, two baggage
-  carousels, curb. The map gets an arrivals strip (right to left, along rows 17..18) and an
+  away from the aircraft): door strip, six passport lanes on the passport grid, curb. The map gets an arrivals strip (right to left, along rows 17..18) and an
   airfield summary (`RWY BUSY`, `APP2 HLD1`). The sidebar swaps to arrival cards while views 6
   and 7 are open, so it does not grow.
 - **Honesty:** nothing is drawn that the back end cannot report. A capability bit mask
@@ -39,15 +38,19 @@ wireframed. Documentation and tools only; no GUI code yet.
   font, and sidebar sample numbers did not add up (D + I + B + OUT must equal deplaned).
 - **Numbers (asserted in `gui_checks.py`):** at 80x the illustrative phases last 0.75 s
   (landing roll), 3.75 s (taxi), 2.25 s (pushback), 0.56 s (take-off roll) and 7.5 s
-  (approach), all at least 20 frames; an immigration lane shows 11 queued plus 1 in service,
-  a carousel 30.
+  (approach), all at least 20 frames; a passport lane shows 11 queued plus 1 in service.
 - **Follow-up, same day (user: ground under aircraft should not be floor tiles):** the airfield
   had reused the indoor tile floor with grout lines. It now has continuous airside surfaces (grass
   infield, concrete apron with slab joints and oil stains, asphalt taxilane and connectors with
   patches, runway with rubber streaks) with per-pixel grain and no grid. `gui_checks.py` asserts
   the aircraft body contrasts at 3:1 or more with every surface, and that the grain stays quiet.
-- **Open, for the back end:** shared or separate immigration booths, airframe rotation, a
-  modelled baggage wait, runway policy (one runway assumed) and the number of active arriving
+- **Follow-up, 2026-12-05 (user: baggage claim is unneeded):** departing passengers carry no
+  baggage, so arriving ones do not claim any; baggage claim and the carousels are removed.
+  Arrivals are deplane, passport control, curb. The lanes grew to 15 queued plus 1 in service
+  (queue rows 3..13), the `BAG` pill and the `B:` card figure are gone (cards show `D` and `P`),
+  and the capability list no longer mentions baggage. "Immigration" is renamed "passport"
+  everywhere, to match the departure side.
+- **Open, for the back end:** shared or separate passport booths, airframe rotation, runway policy (one runway assumed) and the number of active arriving
   flights (4 assumed). The front end works with either answer (data-driven lanes).
 - **Accepted limitation:** in a compressed downward lane a walking passenger shows front frames,
   so the gait is the only cue and it is covered at the 11 px pitch; a lean frame is the fallback.

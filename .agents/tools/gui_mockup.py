@@ -380,7 +380,8 @@ def serpentine(cv, x, y, height, plist, name, cols=3):
 
 
 def make_arrivals(seed=11):
-    """Synthetic arrival state: 6 immigration lanes (head first), 2 baggage carousels."""
+    """Synthetic arrival state: 6 passport lanes (head first). Arriving passengers only go through
+    passport control, as departing ones carry no baggage."""
     rnd = random.Random(seed)
     nid = [300]
 
@@ -388,9 +389,8 @@ def make_arrivals(seed=11):
         nid[0] += 1
         return (nid[0], 4 + slot, False)
 
-    imm = [[pax(rnd.choice((1, 1, 1, 0))) for _ in range(n)] for n in (9, 7, 12, 6, 8, 4)]
-    bag = [[pax(1) for _ in range(n)] for n in (18, 13)]
-    return {"imm": imm, "bag": bag}
+    lanes = [[pax(rnd.choice((1, 1, 1, 0))) for _ in range(n)] for n in (9, 7, 13, 6, 8, 4)]
+    return {"pass": lanes}
 
 
 # --- synthetic state ------------------------------------------------------------
@@ -502,7 +502,7 @@ def bottom_strip(cv, arrivals=False):
 def hud_arrival_cards(cv):
     """Sidebar while the airfield or arrivals view is open: one card per arriving flight."""
     rows = [("LANDED", SLATE_D, CREAM, "TAXI-IN G2", 0, 0, 0, 0),
-            ("DEPLANE", OK, INK, "AT STAND G2", 31, 12, 9, 5),
+            ("DEPLANE", OK, INK, "AT STAND G2", 31, 17, 0, 5),
             ("LANDING", SLATE_D, CREAM, "ROLLOUT", 0, 0, 0, 0),
             ("INBOUND", SLATE_D, CREAM, "ETA T+04M", 0, 0, 0, 0)]
     for i, (st, fill, fg, line2, d_, i_, b_, o_) in enumerate(rows):
@@ -522,7 +522,7 @@ def hud_arrival_cards(cv):
             cv.rect(cx, by + 1, w, 5, col)
             cx += w
         cv.text(SIDE_X + 6, y + 42, f"N:{n}  OUT:{o_}", CREAM)
-        cv.text(SIDE_X + 6, y + 54, f"D:{d_ - i_ - b_ - o_ if d_ else 0} I:{i_} B:{b_}", SLATE_L)
+        cv.text(SIDE_X + 6, y + 54, f"D:{d_ - i_ - o_ if d_ else 0}  P:{i_}", SLATE_L)
     bottom_strip(cv, arrivals=True)
 
 
@@ -883,38 +883,24 @@ def view_arrivals(cv, st):
         text = f"{ARR_NAMES[k]} DEPL {[12, 31, 0, 0][k]}/48"
         cv.text(x0 + 13, VY + T + 4, text, CREAM)
         assert 13 + len(text) * 6 <= 7 * T, f"door text overflows: {text}"
-    # rows 2..13: six immigration lanes on the passport grid (queue above, booth below)
+    # rows 2..16: six passport lanes on the passport grid (queue above, booth below, flow downward)
     for k in range(6):
         bx = 1 + 5 * k
         if k < 5:
-            tile(cv, bx + 4, 2, 1, 12, SLATE_D)
+            tile(cv, bx + 4, 2, 1, 15, SLATE_D)
         x0, _ = px(bx, 0)
-        cv.claim(f"imm header {k}", x0, VY + 2 * T, 4 * T, T)
+        cv.claim(f"passport header {k}", x0, VY + 2 * T, 4 * T, T)
         cv.rect(x0, VY + 2 * T, 4 * T, T, SLATE_D, OUT)
-        cv.text(x0 + 4, VY + 2 * T + 4, f"I{k + 1}", CREAM)
-        cv.rect(x0 + 52, VY + 2 * T + 4, 8, 8, OK if ar["imm"][k] else SLATE_M, OUT)
-        cv.rect(x0 + 16, VY + 12 * T, 32, 32, TAN_D, OUT)       # booth
-        cv.rect(x0 + 20, VY + 12 * T + 14, 24, 12, CONCRETE, OUT)
-        cv.rect(x0 + 18, VY + 12 * T + 4, 28, 2, OUT)            # service bar track (top of the booth)
-        cv.rect(x0 + 19, VY + 12 * T + 4, 10, 2, OK)
-        plist = ar["imm"][k]
+        cv.text(x0 + 4, VY + 2 * T + 4, f"P{k + 1}", CREAM)
+        cv.rect(x0 + 52, VY + 2 * T + 4, 8, 8, OK if ar["pass"][k] else SLATE_M, OUT)
+        cv.rect(x0 + 16, VY + 15 * T, 32, 32, TAN_D, OUT)       # booth, rows 15..16
+        cv.rect(x0 + 20, VY + 15 * T + 14, 24, 12, CONCRETE, OUT)
+        cv.rect(x0 + 18, VY + 15 * T + 4, 28, 2, OUT)            # service bar track (top of the booth)
+        cv.rect(x0 + 19, VY + 15 * T + 4, 10, 2, OK)
+        plist = ar["pass"][k]
         if plist:
-            cv.passenger(x0 + 24, VY + 11 * T, *plist[0], arrival=True)
-        draw_queue_down(cv, x0 + 24, VY + 3 * T, 8 * T, plist[1:], f"imm q {k}")
-    # rows 14..16: baggage claim, two carousels, passengers stand along both long edges
-    for c, (cx, ncol) in enumerate(((3, 11), (17, 11))):
-        x0, _ = px(cx, 0)
-        cv.claim(f"carousel {c}", x0, VY + 15 * T, ncol * T, T)
-        cv.rect(x0, VY + 15 * T + 2, ncol * T, 12, SLATE_D, OUT)
-        cv.rect(x0 + 4, VY + 15 * T + 6, ncol * T - 8, 4, INK)
-        cv.text(x0 + 6, VY + 14 * T - 8 if False else VY + 15 * T + 4, f"BAGGAGE {c + 1}", CREAM)
-        per = (ncol * T - T) // PITCH_MIN + 1
-        crowd = ar["bag"][c]
-        assert len(crowd) <= 2 * per, "carousel crowd overflows"
-        for i, p in enumerate(crowd):
-            row = VY + 14 * T if i % 2 == 0 else VY + 16 * T
-            cv.claim(f"bag pax {c}.{i}", x0 + (i // 2) * PITCH_MIN, row, 1, 1)
-            cv.passenger(x0 + (i // 2) * PITCH_MIN, row, *p, arrival=True)
+            cv.passenger(x0 + 24, VY + 14 * T, *plist[0], arrival=True)
+        draw_queue_down(cv, x0 + 24, VY + 3 * T, 11 * T, plist[1:], f"passport q {k}")
     # row 18: curb doors
     sx, sy = px(0, 17)
     cv.claim("curb", sx, sy, VW, 2 * T)
@@ -933,7 +919,7 @@ def arrivals_strip(cv):
         cv.text(x0 + 4 + i * 16, y0 + 20, "<", CREAM)
     cv.tag(x0 + 3, y0 + 4, 4, arr=True)
     cv.text(x0 + 14, y0 + 4, "ARRIVALS", CREAM)
-    stops = [("DEPL 21", 20), ("IMM 17", 14), ("BAG 31", 8), ("OUT 31", 5)]
+    stops = [("DEPL 21", 19), ("PASS 17", 12), ("OUT 31", 5)]
     for label, col in stops:                                    # in flow order from the apron: right to left
         cv.pill(x0 + col * 16 + (4 if col == 5 else 0), y0 + 3, label, SLATE_D, CREAM)
 

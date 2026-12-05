@@ -178,13 +178,13 @@ for name, sim_s in phases.items():
     assert real * 60 >= 20, f"{name}: {real:.2f} s real is under 20 frames, motion would not read"
 print("aircraft phases at 80x:", {k: round(v / SPEED, 2) for k, v in phases.items()})
 assert 12 * 16 + 2 * 16 == 14 * 16 and 4 * 16 == 64, "runway rows 12-13, strips rows 14-16, status rows 17-18"
-IMM_LANE_H = 8 * 16            # rows 3..10, plus the in-service passenger on row 11
-cap_imm = (IMM_LANE_H - 16) // 11 + 1
-cap_bag = 2 * ((11 * 16 - 16) // 11 + 1)
-print(f"arrivals capacity @11px: immigration lane {cap_imm}+1, baggage carousel {cap_bag}")
-assert (cap_imm, cap_bag) == (11, 30)
+PASS_LANE_H = 11 * 16          # rows 3..13, plus the in-service passenger on row 14
+cap_pass = (PASS_LANE_H - 16) // 11 + 1
+print(f"arrivals capacity @11px: passport lane {cap_pass}+1 (no baggage claim)")
+assert cap_pass == 15
+assert 14 * 16 + 16 == 15 * 16 and 15 * 16 + 32 == 17 * 16, "in-service row 14, booth rows 15-16, curb rows 17-18"
 assert 7 * 16 >= 13 + len("AR502 DEPL 31/48") * 6, "arrival door label must fit its 7-tile bay"
-assert 6 * 4 + 5 + 1 + 1 == 31, "six immigration lanes on the passport grid"
+assert 6 * 4 + 5 + 1 + 1 == 31, "six passport lanes on the passport grid"
 # ---- 9. airside surfaces (section 3.2, "Airside surfaces") ----
 AIRSIDE = {"grass": ["#34433f", "#3b4b46", "#2e3b38"], "concrete": ["#4a5262", "#515a6b", "#434b5a"],
            "asphalt": ["#373e4c", "#3d4554", "#323845"], "runway": ["#2a2e3a", "#30343f", "#252832"]}

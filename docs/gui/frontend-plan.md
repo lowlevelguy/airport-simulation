@@ -142,7 +142,7 @@ The Kenney Tiny packs are expected to cover buildings, conveyors, scanners, floo
 4. **Walk-through metal detector arch (`16 x 32 px`, 1 x 2 tiles)** with a `3 x 2 px` status lamp on the lintel (Open green, scanning amber, alert red) and a matching X-ray tunnel (`32 x 48 px`) and tray table (`32 x 16 px`).
 5. **Gate furniture:** podium and agent (`48 x 28 px`), and benches as scenery along the walls. Passengers are drawn standing or seated by `passenger_id`, which is cosmetic (section 5.2).
 6. **Plane glyph (`16 x 16 px`)** for the approach and hold strips of the airfield view: a one-colour silhouette with a `1 px` outline and the flight tag under it (mock-up in [`mockups/airfield.png`](mockups/airfield.png)).
-7. **Arrivals furniture:** the baggage carousel (`176 x 16 px` belt with a dark inner track and a name plate) and the curb door (`48 x 16 px`).
+7. **Arrivals furniture:** the curb door (`48 x 16 px`).
 8. **Airfield tiles:** runway edge and threshold bars, centre-line dash (`16 x 2 px`), taxiway connector and stand guide line, all on the Apron floor (3.2).
 9. **Passenger sprites (`16 x 16 px`).** Built from parts, so that a crowd of 240 reads as 240 different people. Mock-up: [`mockups/passengers.png`](mockups/passengers.png), which shows `16` variants, a column at the full and at the compressed pitch, the flight tags and the missed state.
 
@@ -240,7 +240,7 @@ The Global Map reads **left to right**, matching the passenger pipeline.
 
 **Airfield summary (rows `0..1` above the stands, columns `27..30`).** A pill `RWY BUSY` or `RWY FREE`, with a **filled square when occupied and a hollow one when free** (shape, not colour), and a second pill `APP2 HLD1`: aircraft on approach and aircraft holding for the runway. These are the two numbers that tell the viewer, from any view's map, whether the runway is the bottleneck. Clicking the apron opens the airfield view.
 
-**Arrivals strip (rows `17..18`, columns `2..26`).** The arrivals flow, drawn **right to left** (it starts at the apron and ends at the curb, the mirror of the departure flow above it): the arrow-tagged label `ARRIVALS`, then in flow order the pills `DEPL n` (passengers deplaning), `IMM n` (in immigration), `BAG n` (waiting for baggage) and `OUT n` (left the airport), with left-pointing chevrons scrolling at the measured arrivals throughput (the same flow-meter rule as the concourses). Clicking it opens the arrivals view. Without the `ARRIVALS` capability the strip is hidden and the rows stay apron.
+**Arrivals strip (rows `17..18`, columns `2..26`).** The arrivals flow, drawn **right to left** (it starts at the apron and ends at the curb, the mirror of the departure flow above it): the arrow-tagged label `ARRIVALS`, then in flow order the pills `DEPL n` (passengers deplaning), `PASS n` (in passport control) and `OUT n` (left the airport), with left-pointing chevrons scrolling at the measured arrivals throughput (the same flow-meter rule as the concourses). Clicking it opens the arrivals view. Without the `ARRIVALS` capability the strip is hidden and the rows stay apron.
 
 Clicking a building opens its interior view.
 
@@ -295,25 +295,24 @@ A moving aircraft carries a **name plate** (tag and name) placed where it never 
 
 The runway is shown as a queue deliberately: the approach strip and the hold strip are the *queues for the shared resource*, which is the same story as every other view. At most `7` glyphs per strip fit; beyond that a `+N` pill is drawn, as for passenger lanes.
 
-#### View 7: Arrivals (deplane, immigration, baggage, curb)
+#### View 7: Arrivals (deplane, passport control, curb)
 
-Mock-up: [`mockups/arrivals.png`](mockups/arrivals.png). **The stage structure is a proposal** (nothing in the back end models arrivals yet), and the view is built from the lane records the back end reports (6.2), so any of the zones can be dropped or resized without changing the grammar.
+Mock-up: [`mockups/arrivals.png`]. Arriving passengers go through **passport control only**: there is no baggage claim, the counterpart of departing passengers carrying no baggage. The stage structure is a proposal (nothing in the back end models arrivals yet), and the view is built from the lane records the back end reports (6.3), so lanes can be resized without changing the grammar.
 
 | Rows | Content |
 | --- | --- |
 | `0` | Banner row |
 | `1` | **Door strip**, four bays of `7` tiles, one per arriving flight: arrow-tag, name and `DEPL n/N` (deplaned so far out of the flight's `N`) |
-| `2` | Immigration lane headers on the passport grid (`1 + 6 x 4 + 5 + 1` tiles): `I1`..`I6` and an activity square |
-| `3..10` | The **queue of each immigration lane**, `8` rows, head at the bottom, tail above, flowing **down** |
-| `11` | The passenger in service, directly above the booth |
-| `12..13` | The booth (`32 x 32`); the service bar is the strip on top of the booth |
-| `14..16` | **Baggage claim**: two carousels (columns `3..13` and `17..27`), arriving passengers standing along both long edges (rows `14` and `16`) with the belt on row `15` |
+| `2` | Passport lane headers on the passport grid (`1 + 6 x 4 + 5 + 1` tiles): `P1`..`P6` and an activity square |
+| `3..13` | The **queue of each passport lane**, `11` rows, head at the bottom, tail above, flowing **down** |
+| `14` | The passenger in service, directly above the booth |
+| `15..16` | The booth (`32 x 32`); the service bar is the strip on top of the booth |
 | `17..18` | Curb: `EXIT TO CURB` and six doors; leaving passengers walk down into a door and fade |
 
 - **Painter's order** is by screen row, top first, in every view. In a downward lane the tail is above the head, so the tail is drawn first and each head is drawn over the legs of the passenger above it, and every head stays visible. A passenger who is walking down shows the front frames, so the only motion cue is the gait itself (visible at pitch `14` or more, rule 11); a standing passenger and a walking one differ little in a compressed downward queue. This is accepted.
-- **Capacity** at the `11 px` pitch: an immigration lane shows `11` queued passengers plus the one in service; a carousel shows `15` per edge, `30` in all (asserted in `gui_checks.py`). A burst of two flights deplaning together (`2 x 60` passengers over `6` lanes) can exceed `12` per lane, in which case the `+N` pill is shown, which is the intended signal.
+- **Capacity** at the `11 px` pitch: a passport lane shows `15` queued passengers plus the one in service (asserted in `gui_checks.py`). A burst of two flights deplaning together (`2 x 60` passengers over `6` lanes, `20` per lane) can exceed `16` per lane, in which case the `+N` pill is shown, which is the intended signal.
 - **No deadlines, no missed state.** The departure model's deadlines do not exist for arrivals, so this view uses no amber and no red. Waiting is shown only by queue length.
-- **Zones that the back end does not report** (for example no baggage model) are replaced by a plain corridor with the missing stage's name in Slate Light, so nothing is invented.
+- **If arriving passengers share the six departure booths** (6.3), this view drops the passport zone: the door strip leads straight into the passport view, which then draws arriving passengers walking down with the left-hand tag, and this view keeps the doors and the curb.
 
 ### 4.5 Rendering up to 240 Passengers Legibly
 
@@ -359,7 +358,7 @@ A column of `n` sprites at vertical pitch `p` occupies `(n - 1) * p + 16` pixels
 | `+17` | `ETA T+04M`, `ROLLOUT`, `TAXI-IN G2` or `AT STAND G2` |
 | `+31` | Stacked bar of `N`: left the airport (green), inside (flight colour), not yet deplaned (empty) |
 | `+42` | `N:48  OUT:5` |
-| `+54` | `D:5 I:12 B:9`: **D** deplaned and walking to immigration, **I** in immigration, **B** at baggage claim |
+| `+54` | `D:9  P:17`: **D** deplaned and walking to passport control, **P** in passport control (the rest of `N` is either not yet deplaned or already out) |
 
 - **Bottom strip legend** shows the tags of the current context: `A`..`D` and the missed marker in the departure views and the map, `E`..`H` and the word `ARRIVING` in the airfield and arrivals views.
 - **Banners** `(64, 32, 368, 16)`: a flight tag and text that **names the flight**, for example `FL104 CHECK-IN CLOSES T-15M`. The first draft's bare `CHECK-IN OPEN` was meaningless with four flights. A ring of `8` banners, **dropping the oldest** on overflow (older banners are stale), each shown for `2.5 s` real time (`1.2 s` if another is waiting).
@@ -416,7 +415,7 @@ At `80x`, check-in takes `3.75 s` of real time, passport `2.25 s`, security `0.2
     - **Where the legs can be seen.** The legs are the lower rows of the sprite (`12..15`). At the `11 px` queue pitch the passenger behind covers them, so the gait is visible only while the pitch is at least `14 px`: in lanes of up to `14` (check-in), `13` (passport) and `12` (security) passengers, for the last passenger of any queue, and on every entry and exit walk (free-standing). In denser queues and in the boarding serpentine the motion is carried by the back-facing frame and the easing instead. Raising the pitch during a move was considered and rejected, because it would make the queue jump.
 
 12. **Aircraft motion.** An aircraft record carries a **phase** (`APPROACH`, `LANDING`, `TAXI_IN`, `AT_STAND`, `PUSHBACK`, `TAXI_OUT`, `HOLD`, `TAKEOFF`), the tick at which it began and, when the back end sends it, the **planned duration**. The drawn position is `route(phase, (tick - start) / duration)`, clamped to the end of the phase, and the next phase event moves the aircraft on (an early event eases the sprite on in at most `300 ms`; a late one leaves it waiting at the end of its phase). At `80x` an illustrative landing roll of `60` simulated seconds lasts `0.75 s` real, a taxi `3.75 s`, a pushback `2.25 s`, a take-off roll `0.56 s` and an approach `7.5 s` (asserted to be at least `20` frames so the motion reads). **Without a planned duration** (capability `AIRCRAFT` but not `AIRCRAFT_TIMING`) the aircraft is drawn in **stepped mode**: it hops between the fixed positions of each phase (stand, taxilane, connector, runway) with a `300 ms` ease on each event, and does not pretend to move between them. The runway square is filled exactly while a `LANDING` or `TAKEOFF` aircraft is reported.
-13. **Arrivals motion.** Arriving passengers use the same rules as departures, mirrored: they appear at the door of their flight and walk to the tail of their lane (`<= 250 ms`, rule 3), ease down the lane (rule 2, `140 ms`), and leave through the booth bottom, the carousel or the curb door as a ghost (rule 4) that walks **down** `16 px`, front-facing, while fading. Deplaning is a stream of spawn events at the door, never a bar that fills.
+13. **Arrivals motion.** Arriving passengers use the same rules as departures, mirrored: they appear at the door of their flight and walk to the tail of their lane (`<= 250 ms`, rule 3), ease down the lane (rule 2, `140 ms`), and leave through the booth bottom and the curb door as a ghost (rule 4) that walks **down** `16 px`, front-facing, while fading. Deplaning is a stream of spawn events at the door, never a bar that fills.
 
 ---
 
@@ -467,7 +466,7 @@ bool gui_model_read_snapshot(gui_snapshot_t *out_snapshot);
 - `4` gate waiting area index lists (up to `60` each);
 - a **single passenger table** of `240` entries (run-unique ID, flight slot, stage, lane, missed flag).
 - a ring of discrete events since the last read (stage entry and exit, service start with optional duration, deadline and missed events);
-- when the capabilities of 6.3 are present: up to `4` arriving flight records, up to `8` aircraft records, the runway record, and the arrival lane records (`6` immigration lanes, `2` baggage carousels), with the passenger table sized for departing **and** arriving passengers.
+- when the capabilities of 6.3 are present: up to `4` arriving flight records, up to `8` aircraft records, the runway record, and the arrival lane records (`6` passport lanes), with the passenger table sized for departing **and** arriving passengers.
 
 **One source of truth.** The lane records hold *indices into the passenger table*, and the table holds the attributes. The first draft repeated stage, lane and status in both places, which lets them disagree.
 
@@ -494,9 +493,9 @@ Iteration 1 models neither (it covers departing passengers only, with mocked dep
 
 **Aircraft record** (up to `8`): run-unique ID, the flight it serves (ID and direction), phase, phase start tick, planned phase duration (optional) and the stand index when at a stand. **Runway record:** occupant aircraft ID or none, and the approach and holding queues as ordered lists of aircraft IDs. The runway is the shared resource; the record keeps the front end from inferring occupancy.
 
-**Arrival lane records** use the same layout as departure lane records, plus a `stage` field (`IMMIGRATION`, `BAGGAGE`), so the views are data-driven: lanes per stage come from the stream (bounded by shared maxima, `6` and `2` here) and unused lanes are drawn inactive. **Arriving flight records** mirror departing ones: ID, slot (`4..7`), scheduled arrival tick, state (`INBOUND`, `LANDING`, `LANDED`, `DEPLANE`, `DONE`), `N`, and counts `deplaned`, `in_immigration`, `at_baggage`, `exited`. **Arriving passengers** are table entries with a direction flag and the stages `DEPLANE`, `IMMIGRATION`, `BAGGAGE`, `EXIT`.
+**Arrival lane records** use the same layout as departure lane records, plus a `direction` field (departing or arriving), so the views are data-driven: lanes come from the stream (bounded by a shared maximum, `6` here) and unused lanes are drawn inactive. **Arriving flight records** mirror departing ones: ID, slot (`4..7`), scheduled arrival tick, state (`INBOUND`, `LANDING`, `LANDED`, `DEPLANE`, `DONE`), `N`, and counts `deplaned`, `in_passport`, `exited`. **Arriving passengers** are table entries with a direction flag and the stages `DEPLANE`, `PASSPORT`, `EXIT`.
 
-**Decisions this leaves to the back end** (the front end works with either answer): whether arriving passengers share the six departure passport booths or have their own lanes (if shared, the passport view also draws arriving passengers walking down, with the left-hand tag, and the arrivals view drops the immigration zone); whether an airframe that arrives is the one that departs (a *rotation*, in which case the aircraft record links the two flights and the stand state word shows `STAND` between them); and whether baggage claim has a modelled wait.
+**Decisions this leaves to the back end** (the front end works with either answer): whether arriving passengers share the six departure passport booths or have their own lanes (if shared, the passport view also draws arriving passengers walking down, with the left-hand tag, and the arrivals view drops the passport zone); and whether an airframe that arrives is the one that departs (a *rotation*, in which case the aircraft record links the two flights and the stand state word shows `STAND` between them). Baggage is settled: none is modelled, for departing or arriving passengers. The suitcases and backpacks on passenger sprites and the check-in conveyor are scenery and identity cues, not state, and nothing is counted or shown moving through them.
 
 **Developing without the back end.** The front end gets a **synthetic feed**: a small test program that emits the proposed records for a scripted scenario (arrivals, a taxi, a landing, a hold) over the socket, so views `6` and `7` can be built, tested and demonstrated before the model exists. While the synthetic feed is connected the top bar shows a **`SIM FEED`** pill instead of `LIVE`, so that scripted traffic is never mistaken for the real thing (the honesty pillar applies to the demo too).
 
@@ -530,7 +529,7 @@ Aligned with [the broad GUI plan](plan.md#1-process), implementation proceeds in
 - **Inter-stage transit** and the **send-back and turn-away visuals** wait for back-end decisions (see [the broad plan](plan.md#8-risks-and-open-items)). The flow chevrons and the persistent missed marker are written so that neither decision invalidates them.
 - **Protocol additions** (6.2): run-unique IDs, shared maxima, service duration and speed in the stream.
 - **Aircraft** are scenery until the aircraft model exists (the `AIRCRAFT` capability, 6.3); the stand art is a placeholder with a fixed size.
-- **Plane traffic and arrivals contract** (6.3) is a proposal. Open back-end questions: shared or separate immigration booths, rotation of airframes, a modelled baggage wait, the runway policy (one shared runway is assumed) and the number of active arriving flights (`4` is assumed, to fit the livery slots `4..7`).
+- **Plane traffic and arrivals contract** (6.3) is a proposal. Open back-end questions: shared or separate passport booths, rotation of airframes, the runway policy (one shared runway is assumed) and the number of active arriving flights (`4` is assumed, to fit the livery slots `4..7`).
 - **Downward-lane motion cue.** In a compressed arrivals lane a walking passenger shows the front frames, so the gait is the only cue and it is covered at the `11 px` pitch. If a playtest finds this unreadable, a one-pixel lean frame is the fallback.
 - **Aircraft art** is a custom sprite group (3.3 group `1`): the Kenney packs are not expected to contain a top-down airliner, which the audit gate confirms.
 - **Frame rate** target of `60 fps` is assumed, not measured.
