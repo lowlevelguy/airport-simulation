@@ -1,7 +1,4 @@
 #include <assert.h>
-#include <math.h>
-#include <sched.h>
-#include <stdbool.h>
 #include <stdatomic.h>
 #include <stddef.h>
 
@@ -11,12 +8,12 @@
 #include "queue.h"
 #include "random.h"
 
+
 /* Macros ----------------------------------------------------------------------------------------*/
 #define STAGE_CHECK_IN_LANE_COUNT \
 	(STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT * FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT)
-#define LANE_SIZE		(20u)
-#define CHECK_IN_MEAN_SERVICE_SECONDS	(300.0f)
-#define PASSPORT_MEAN_SERVICE_SECONDS	(180.0f)
+#define STAGE_GATE_LANE_COUNT	(STAGE_GATES_COUNT)
+#define LANE_SIZE				(20u)
 
 #ifndef BUILD_TESTING
 #define STATIC static
@@ -25,25 +22,44 @@
 #endif
 
 
+/* Types -----------------------------------------------------------------------------------------*/
+typedef enum {
+	STAGE_PHASE_BEFORE_WINDOW,
+	STAGE_PHASE_IN_WINDOW,
+	STAGE_PHASE_AFTER_WINDOW,
+} stage_phase_e;
+
+
 /* Private variables -----------------------------------------------------------------------------*/
 STATIC lane_t check_in_lanes[STAGE_CHECK_IN_LANE_COUNT],
 	departure_passport_lanes[STAGE_DEPARTURE_PASSPORT_LANE_COUNT],
-	departure_security_lanes[STAGE_DEPARTURE_SECURITY_LANE_COUNT];
+	departure_security_lanes[STAGE_DEPARTURE_SECURITY_LANE_COUNT],
+	gate_lanes[STAGE_GATE_LANE_COUNT];
 
-// The queue buffers hold pointers instead of passenger objects, so as to avoid copying around all
-// the time.
+// Queues carry pointers so passenger objects are created once and never copied.
 STATIC passenger_t *check_in_lane_buffers[STAGE_CHECK_IN_LANE_COUNT][LANE_SIZE],
 	*departure_passport_lane_buffers[STAGE_DEPARTURE_PASSPORT_LANE_COUNT][LANE_SIZE],
-	*departure_security_lane_buffers[STAGE_DEPARTURE_SECURITY_LANE_COUNT][LANE_SIZE];
-
-STATIC const float service_mean_seconds[] = {
-	[STAGE_KIND_CHECK_IN] = CHECK_IN_MEAN_SERVICE_SECONDS,
-	[STAGE_KIND_PASSPORT_CONTROL] = PASSPORT_MEAN_SERVICE_SECONDS,
-	[STAGE_KIND_SECURITY] = 20.0f,
-};
+	*departure_security_lane_buffers[STAGE_DEPARTURE_SECURITY_LANE_COUNT][LANE_SIZE],
+	*gate_lane_buffers[STAGE_GATE_LANE_COUNT][LANE_SIZE];
 
 
 /* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Pushes a passenger under the lane mutex and wakes its server on success.
+ */
+STATIC queue_status_e lane_push(lane_t* lane, const passenger_t* passenger) {
+	queue_status_e status;
+
+	pthread_mutex_lock(&lane->mutex);
+	status = queue_push(&lane->queue, &passenger, sizeof(passenger_t*));
+	if (status == QUEUE_STATUS_OK) {
+		pthread_cond_signal(&lane->passenger_available);
+	}
+	pthread_mutex_unlock(&lane->mutex);
+
+	return status;
+}
+
 /**
  * @brief Routes to the first lane it finds that's not full.
  */
@@ -55,42 +71,26 @@ STATIC router_status_e router_policy_first_non_full_lane(stage_t* stage,
 	uint8_t lanes_start_idx, lanes_end_idx;
 
 	if (params == NULL) {
-		// Default policy; route between all lanes
 		lanes_start_idx = 0;
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
 		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
-		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
 	}
 
-	(void)pthread_mutex_lock(&stage->router_mutex);
 	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
-		lane_t* lane = &stage->lanes[i];
-		(void)pthread_mutex_lock(&lane->mutex);
-		queue_status_e status = queue_push(&lane->queue, &passenger, sizeof(passenger_t*));
-		if (status == QUEUE_STATUS_OK) {
-			(void)pthread_cond_signal(&lane->passenger_available);
-		}
-		(void)pthread_mutex_unlock(&lane->mutex);
-
-		if (status == QUEUE_STATUS_OK) {
-			(void)pthread_mutex_unlock(&stage->router_mutex);
+		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
 	}
-	(void)pthread_mutex_unlock(&stage->router_mutex);
 
-	// If all lanes are full
 	return ROUTER_STATUS_LANES_FULL;
 }
 
 /**
  * @brief Routes to the lane with the least passengers in wait.
- *
- * @todo thread-safe routing OR fallback when pushing to least populated fails
  */
 STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
@@ -100,43 +100,41 @@ STATIC router_status_e router_policy_least_populated_lane(stage_t* stage,
 	uint8_t lanes_start_idx, lanes_end_idx;
 
 	if (params == NULL) {
-		// Default policy; route between all lanes
 		lanes_start_idx = 0;
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
 		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
-		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
 	}
 
-	(void)pthread_mutex_lock(&stage->router_mutex);
-	// Find least populated lane
-	uint8_t least_populated_idx = lanes_start_idx,
-			least_populated_size = stage->lanes[lanes_start_idx].queue.size;
+	uint8_t least_populated_idx = lanes_start_idx;
+	uint8_t least_populated_size = QUEUE_SIZE(&stage->lanes[lanes_start_idx].queue);
 	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
-		if (stage->lanes[i].queue.size < least_populated_size) {
+		const uint8_t size = QUEUE_SIZE(&stage->lanes[i].queue);
+		if (size < least_populated_size) {
 			least_populated_idx = i;
-			least_populated_size = stage->lanes[i].queue.size;
+			least_populated_size = size;
 		}
 	}
 
-	lane_t* lane = &stage->lanes[least_populated_idx];
-	(void)pthread_mutex_lock(&lane->mutex);
-	queue_status_e status = queue_push(&lane->queue, &passenger, sizeof(passenger_t*));
-	if (status == QUEUE_STATUS_OK) {
-		(void)pthread_cond_signal(&lane->passenger_available);
+	if (lane_push(&stage->lanes[least_populated_idx], passenger) == QUEUE_STATUS_OK) {
+		return ROUTER_STATUS_OK;
 	}
-	(void)pthread_mutex_unlock(&lane->mutex);
-	(void)pthread_mutex_unlock(&stage->router_mutex);
-	return (status == QUEUE_STATUS_OK) ? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
+
+	/* The snapshot may be stale; try the rest of the group before giving up. */
+	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
+		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
+			return ROUTER_STATUS_OK;
+		}
+	}
+
+	return ROUTER_STATUS_LANES_FULL;
 }
 
 /**
  * @brief Routes to the lane with the least total expected remaining serving time.
- *
- * @todo thread-safe routing OR fallback when pushing to least time fails
  */
 STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params) {
@@ -146,31 +144,25 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 	uint8_t lanes_start_idx, lanes_end_idx;
 
 	if (params == NULL) {
-		// Default policy; route between all lanes
 		lanes_start_idx = 0;
 		lanes_end_idx = stage->lane_count;
 	} else {
 		assert(params->lane_group_size != 0);
 		assert(params->lane_group_offset + params->lane_group_size <= stage->lane_count);
-		
 		lanes_start_idx = params->lane_group_offset;
 		lanes_end_idx = lanes_start_idx + params->lane_group_size;
 	}
 
-	(void)pthread_mutex_lock(&stage->router_mutex);
-	// Find lane with least expected serving time
 	tick_t now = clock_get_tick_count();
+	const float ms_per_tick = (float)SIMULATION_MS_PER_TICK;
 
 	uint8_t least_time_idx = lanes_start_idx;
-	float least_time_val = stage->lanes[lanes_start_idx].mean_serving_time *
-		stage->lanes[lanes_start_idx].queue.size - (float)(now - atomic_load_explicit(
+	float least_time_val = stage->lanes[lanes_start_idx].mean_serving_time / ms_per_tick *
+		QUEUE_SIZE(&stage->lanes[lanes_start_idx].queue) - (float)(now - atomic_load_explicit(
 			&stage->lanes[lanes_start_idx].last_served_tick, memory_order_relaxed));
-
 	for (uint8_t i = lanes_start_idx + 1u; i < lanes_end_idx; i++) {
-		// Snapshot the queue size: routing is not thread-safe yet, but a torn read of
-		// the depth must not be possible mid-comparison
-		const uint8_t lane_size = stage->lanes[i].queue.size;
-		const float lane_time_val = stage->lanes[i].mean_serving_time * lane_size -
+		const uint8_t lane_size = QUEUE_SIZE(&stage->lanes[i].queue);
+		const float lane_time_val = stage->lanes[i].mean_serving_time / ms_per_tick * lane_size -
 			(float)(now - atomic_load_explicit(&stage->lanes[i].last_served_tick,
 					memory_order_relaxed));
 
@@ -180,233 +172,324 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 		}
 	}
 
-	lane_t* lane = &stage->lanes[least_time_idx];
-	(void)pthread_mutex_lock(&lane->mutex);
-	queue_status_e status = queue_push(&lane->queue, &passenger, sizeof(passenger_t*));
-	if (status == QUEUE_STATUS_OK) {
-		(void)pthread_cond_signal(&lane->passenger_available);
+	if (lane_push(&stage->lanes[least_time_idx], passenger) == QUEUE_STATUS_OK) {
+		return ROUTER_STATUS_OK;
 	}
-	(void)pthread_mutex_unlock(&lane->mutex);
-	(void)pthread_mutex_unlock(&stage->router_mutex);
-	return (status == QUEUE_STATUS_OK) ? ROUTER_STATUS_OK : ROUTER_STATUS_LANES_FULL;
-}
 
-/**
- * @brief Blocks until the requested simulated duration has elapsed, retrying if all alarm slots
- * are occupied.
- *
- * @param duration: service duration in clock ticks
- */
-STATIC void lane_wait_ticks(tick_t duration) {
-	clock_status_e status = CLOCK_STATUS_ALARMS_FULL;
-	while (status == CLOCK_STATUS_ALARMS_FULL) {
-		status = clock_set_alarm(duration);
-		if (status == CLOCK_STATUS_ALARMS_FULL) {
-			(void)sched_yield();
+	/* The snapshot may be stale; try the rest of the group before giving up. */
+	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
+		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
+			return ROUTER_STATUS_OK;
 		}
 	}
-	assert(status == CLOCK_STATUS_OK);
+
+	return ROUTER_STATUS_LANES_FULL;
 }
 
 /**
- * @brief Converts a sampled service duration in seconds to at least one simulated clock tick.
+ * @brief Waits for a passenger, then pops its pointer under the lane mutex.
  *
- * @param lane: lane whose service duration is being sampled
- * @return sampled duration in simulated clock ticks
+ * @return true if a passenger was taken, false if shutdown was requested on an empty lane
  */
-STATIC tick_t lane_sample_service_ticks(const lane_t* lane) {
-	const float mean_seconds = service_mean_seconds[lane->kind];
-	const float service_seconds = exponential_rand(mean_seconds, 5.0f * mean_seconds);
-	const float tick_count = ceilf(service_seconds * 1000.0f / (float)SIMULATION_MS_PER_TICK);
-	return (tick_t)((tick_count < 1.0f) ? 1.0f : tick_count);
-}
-
-/**
- * @brief Routes a completed passenger to the next implemented service stage.
- *
- * @param lane: lane that completed service
- * @param passenger: passenger whose service completed
- */
-STATIC void lane_forward_passenger(const lane_t* lane, const passenger_t* passenger) {
-	stage_t* next_stage = NULL;
-	switch (lane->kind) {
-		case STAGE_KIND_CHECK_IN:
-			next_stage = &departure_passport_stage;
-			break;
-		case STAGE_KIND_PASSPORT_CONTROL:
-			next_stage = &departure_security_stage;
-			break;
-		case STAGE_KIND_SECURITY:
-			// Gate-buffer handoff is implemented with the gate module.
-			assert(false);
-			break;
-		default:
-			assert(false);
-			break;
+STATIC bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
+	pthread_mutex_lock(&lane->mutex);
+	while ((lane->queue.size == 0u) && (lane->stop_requested == false)) {
+		pthread_cond_wait(&lane->passenger_available, &lane->mutex);
 	}
 
-	assert(next_stage != NULL);
-	while (next_stage->router(next_stage, passenger, NULL) == ROUTER_STATUS_LANES_FULL) {
-		lane_wait_ticks(1u);
+	if ((lane->queue.size == 0u) && (lane->stop_requested == true)) {
+		pthread_mutex_unlock(&lane->mutex);
+		return false;
+	}
+
+	*passenger = NULL;
+	queue_status_e status = queue_pop(&lane->queue, passenger, sizeof(passenger_t*));
+	pthread_mutex_unlock(&lane->mutex);
+	assert(status == QUEUE_STATUS_OK);
+	assert(*passenger != NULL);
+	return true;
+}
+
+/**
+ * @brief Routes a completed passenger to @p next, waiting out full stages.
+ */
+STATIC void lane_forward_passenger(stage_t* next, passenger_t* passenger) {
+	while (next->router(next, passenger, NULL) == ROUTER_STATUS_LANES_FULL) {
+		clock_status_e status = clock_set_alarm(1u);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
 	}
 }
 
 /**
- * @brief Serves queued passengers until shutdown is requested and the lane is empty.
- *
- * @param params: pointer to the lane served by this thread
- * @return NULL when the lane has drained and shutdown was requested
+ * @brief Classifies a passenger's T-minus value against a stage's open/close thresholds.
  */
-STATIC void* lane_server(void* params) {
+STATIC stage_phase_e stage_phase(int64_t remaining_ticks, tick_t opens, tick_t closes) {
+	if (remaining_ticks > (int64_t)opens) {
+		return STAGE_PHASE_BEFORE_WINDOW;
+	}
+	if (remaining_ticks < (int64_t)closes) {
+		return STAGE_PHASE_AFTER_WINDOW;
+	}
+	return STAGE_PHASE_IN_WINDOW;
+}
+
+/**
+ * @brief Check-in server: waits for the T-180 window, serves, then forwards to passport control.
+ */
+STATIC void* check_in_server(void* params) {
 	lane_t* lane = (lane_t*)params;
 	assert(lane != NULL);
-	assert(lane->mean_serving_time > 0.0f);
 
-	while (true) {
-		(void)pthread_mutex_lock(&lane->mutex);
-		while ((lane->queue.size == 0u) && (lane->stop_requested == false)) {
-			(void)pthread_cond_wait(&lane->passenger_available, &lane->mutex);
+	passenger_t* passenger = NULL;
+	while (lane_take_passenger(lane, &passenger) == true) {
+		int64_t remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		switch (stage_phase(remaining, STAGE_CHECK_IN_OPENS_T_MINUS_TICKS,
+				STAGE_CHECK_IN_CLOSES_T_MINUS_TICKS)) {
+			case STAGE_PHASE_BEFORE_WINDOW: {
+				tick_t wait = (tick_t)(remaining -
+					(int64_t)STAGE_CHECK_IN_OPENS_T_MINUS_TICKS);
+				clock_status_e status = clock_set_alarm(wait);
+				assert(status == CLOCK_STATUS_OK);
+				(void)status;
+				break;
+			}
+			case STAGE_PHASE_AFTER_WINDOW:
+				continue;
+			case STAGE_PHASE_IN_WINDOW:
+				break;
+			default:
+				assert(false);
+				break;
 		}
 
-		if ((lane->queue.size == 0u) && (lane->stop_requested == true)) {
-			(void)pthread_mutex_unlock(&lane->mutex);
-			break;
+		tick_t duration = SIMULATION_MS_TO_TICKS(
+			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
+		if (duration == 0u) {
+			duration = 1u;
 		}
-
-		passenger_t* passenger = NULL;
-		queue_status_e status = queue_pop(&lane->queue, &passenger, sizeof(passenger));
-		(void)pthread_mutex_unlock(&lane->mutex);
-		assert(status == QUEUE_STATUS_OK);
-		assert(passenger != NULL);
-
-		lane_wait_ticks(lane_sample_service_ticks(lane));
+		clock_status_e status = clock_set_alarm(duration);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
 		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
-				memory_order_relaxed);
-		lane_forward_passenger(lane, passenger);
+			memory_order_relaxed);
+		lane_forward_passenger(&departure_passport_stage, passenger);
+	}
+
+	return NULL;
+}
+
+/**
+ * @brief Passport server: serves queued passengers and forwards them to security.
+ */
+STATIC void* passport_server(void* params) {
+	lane_t* lane = (lane_t*)params;
+	assert(lane != NULL);
+
+	passenger_t* passenger = NULL;
+	while (lane_take_passenger(lane, &passenger) == true) {
+		tick_t duration = SIMULATION_MS_TO_TICKS(
+			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
+		if (duration == 0u) {
+			duration = 1u;
+		}
+		clock_status_e status = clock_set_alarm(duration);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
+		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
+			memory_order_relaxed);
+		lane_forward_passenger(&departure_security_stage, passenger);
+	}
+
+	return NULL;
+}
+
+/**
+ * @brief Security server: serves queued passengers and forwards them to the gate.
+ */
+STATIC void* security_server(void* params) {
+	lane_t* lane = (lane_t*)params;
+	assert(lane != NULL);
+
+	passenger_t* passenger = NULL;
+	while (lane_take_passenger(lane, &passenger) == true) {
+		tick_t duration = SIMULATION_MS_TO_TICKS(
+			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
+		if (duration == 0u) {
+			duration = 1u;
+		}
+		clock_status_e status = clock_set_alarm(duration);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
+		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
+			memory_order_relaxed);
+		lane_forward_passenger(&gate_stage, passenger);
+	}
+
+	return NULL;
+}
+
+/**
+ * @brief Gate server: waits for the T-40 boarding window, serves, then releases the passenger.
+ */
+STATIC void* gate_server(void* params) {
+	lane_t* lane = (lane_t*)params;
+	assert(lane != NULL);
+
+	passenger_t* passenger = NULL;
+	while (lane_take_passenger(lane, &passenger) == true) {
+		int64_t remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		switch (stage_phase(remaining, STAGE_BOARDING_OPENS_T_MINUS_TICKS,
+				STAGE_GATE_CLOSES_T_MINUS_TICKS)) {
+			case STAGE_PHASE_BEFORE_WINDOW: {
+				tick_t wait = (tick_t)(remaining -
+					(int64_t)STAGE_BOARDING_OPENS_T_MINUS_TICKS);
+				clock_status_e status = clock_set_alarm(wait);
+				assert(status == CLOCK_STATUS_OK);
+				(void)status;
+				break;
+			}
+			case STAGE_PHASE_AFTER_WINDOW:
+				continue;
+			case STAGE_PHASE_IN_WINDOW:
+				break;
+			default:
+				assert(false);
+				break;
+		}
+
+		tick_t duration = SIMULATION_MS_TO_TICKS(
+			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
+		if (duration == 0u) {
+			duration = 1u;
+		}
+		clock_status_e status = clock_set_alarm(duration);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
+		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
+			memory_order_relaxed);
 	}
 
 	return NULL;
 }
 
 
-/* Exported variables ----------------------------------------------------------------------------*/
-stage_t check_in_stage = {
-	.lanes = check_in_lanes,
-	.lane_count = STAGE_CHECK_IN_LANE_COUNT,
-	.router_mutex = PTHREAD_MUTEX_INITIALIZER,
-	.router = router_policy_least_populated_lane,
-}, departure_passport_stage = {
-	.lanes = departure_passport_lanes,
-	.lane_count = STAGE_DEPARTURE_PASSPORT_LANE_COUNT,
-	.router_mutex = PTHREAD_MUTEX_INITIALIZER,
-	.router = router_policy_least_populated_lane,
-}, departure_security_stage = {
-	.lanes = departure_security_lanes,
-	.lane_count = STAGE_DEPARTURE_SECURITY_LANE_COUNT,
-	.router_mutex = PTHREAD_MUTEX_INITIALIZER,
-	.router = router_policy_least_populated_lane,
-};
-
-
-/* Public functions ------------------------------------------------------------------------------*/
 /**
- * @brief Initialises lane synchronization, queue storage and service parameters.
- *
- * @param lanes: lane array to initialise
- * @param buffers: first element of each lane's pointer buffer
- * @param lane_count: number of lanes in the stage
- * @param kind: stage served by these lanes
+ * @brief Initialises lane synchronisation, queues and mean service durations.
  */
 STATIC void stage_init_lanes(lane_t* lanes, passenger_t* (*buffers)[LANE_SIZE],
-		uint8_t lane_count, stage_kind_e kind) {
+		uint8_t lane_count, float mean_service_ms) {
 	for (uint8_t i = 0u; i < lane_count; i++) {
 		lane_t* lane = &lanes[i];
 		queue_init(&lane->queue, buffers[i], sizeof(passenger_t*), LANE_SIZE);
-		(void)pthread_mutex_init(&lane->mutex, NULL);
-		(void)pthread_cond_init(&lane->passenger_available, NULL);
-		lane->mean_serving_time = service_mean_seconds[kind] * 1000.0f /
-				(float)SIMULATION_MS_PER_TICK;
+		pthread_mutex_init(&lane->mutex, NULL);
+		pthread_cond_init(&lane->passenger_available, NULL);
+		lane->mean_serving_time = mean_service_ms;
 		atomic_store_explicit(&lane->last_served_tick, 0u, memory_order_relaxed);
-		lane->kind = kind;
 		lane->stop_requested = false;
 		lane->server_started = false;
 	}
 }
 
 /**
- * @brief Starts one server thread for every lane in a stage.
- *
- * @param stage: stage whose lane servers should start
+ * @brief Starts one server thread per lane using @p server.
  */
-STATIC void stage_start_servers(stage_t* stage) {
+STATIC void stage_start_servers(stage_t* stage, void* (*server)(void*)) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
-		int status = pthread_create(&lane->server_thread, NULL, lane_server, lane);
+		int status = pthread_create(&lane->server_thread, NULL, server, lane);
 		assert(status == 0);
 		lane->server_started = (status == 0);
-		(void)status;
 	}
 }
 
+/* Exported variables ----------------------------------------------------------------------------*/
+stage_t check_in_stage = {
+	.lanes = check_in_lanes,
+	.lane_count = STAGE_CHECK_IN_LANE_COUNT,
+	.router = router_policy_least_populated_lane,
+}, departure_passport_stage = {
+	.lanes = departure_passport_lanes,
+	.lane_count = STAGE_DEPARTURE_PASSPORT_LANE_COUNT,
+	.router = router_policy_least_populated_lane,
+}, departure_security_stage = {
+	.lanes = departure_security_lanes,
+	.lane_count = STAGE_DEPARTURE_SECURITY_LANE_COUNT,
+	.router = router_policy_least_populated_lane,
+}, gate_stage = {
+	.lanes = gate_lanes,
+	.lane_count = STAGE_GATE_LANE_COUNT,
+	.router = router_policy_least_populated_lane,
+};
+
+
+/* Public functions ------------------------------------------------------------------------------*/
+void stages_init(void) {
+	stage_init_lanes(check_in_stage.lanes, check_in_lane_buffers,
+		check_in_stage.lane_count, STAGE_CHECK_IN_MEAN_SERVICE_SECONDS * 1000.0f);
+	stage_init_lanes(departure_passport_stage.lanes, departure_passport_lane_buffers,
+		departure_passport_stage.lane_count,
+		STAGE_DEPARTURE_PASSPORT_MEAN_SERVICE_SECONDS * 1000.0f);
+	stage_init_lanes(departure_security_stage.lanes, departure_security_lane_buffers,
+		departure_security_stage.lane_count,
+		STAGE_DEPARTURE_SECURITY_MEAN_SERVICE_SECONDS * 1000.0f);
+	stage_init_lanes(gate_stage.lanes, gate_lane_buffers, gate_stage.lane_count,
+		STAGE_GATE_MEAN_SERVICE_SECONDS * 1000.0f);
+
+	// Security and gate servers start once their upstream stages are driven by flights.
+	stage_start_servers(&check_in_stage, check_in_server);
+	stage_start_servers(&departure_passport_stage, passport_server);
+}
+
+
+#ifdef BUILD_TESTING
+/* Test-only teardown ----------------------------------------------------------------------------*/
 /**
- * @brief Requests lane shutdown and wakes a server blocked on an empty queue.
- *
- * @param stage: stage whose servers should be stopped
+ * @brief Requests lane shutdown and wakes any server blocked on an empty queue.
  */
 STATIC void stage_request_stop(stage_t* stage) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
-		(void)pthread_mutex_lock(&lane->mutex);
+		pthread_mutex_lock(&lane->mutex);
 		lane->stop_requested = true;
-		(void)pthread_cond_broadcast(&lane->passenger_available);
-		(void)pthread_mutex_unlock(&lane->mutex);
+		pthread_cond_broadcast(&lane->passenger_available);
+		pthread_mutex_unlock(&lane->mutex);
 	}
 }
 
 /**
- * @brief Joins every started server thread in a stage.
- *
- * @param stage: stage whose servers should be joined
+ * @brief Joins every started server in @p stage.
  */
 STATIC void stage_join_servers(stage_t* stage) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
 		if (lane->server_started == true) {
-			(void)pthread_join(lane->server_thread, NULL);
+			pthread_join(lane->server_thread, NULL);
 			lane->server_started = false;
 		}
 	}
 }
 
 /**
- * @brief Releases queue and lane synchronization resources for a stage.
- *
- * @param stage: stage whose resources should be released
+ * @brief Releases queue and lane synchronisation resources for @p stage.
  */
 STATIC void stage_deinit_lanes(stage_t* stage) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
 		queue_deinit(&lane->queue);
-		(void)pthread_cond_destroy(&lane->passenger_available);
-		(void)pthread_mutex_destroy(&lane->mutex);
+		pthread_cond_destroy(&lane->passenger_available);
+		pthread_mutex_destroy(&lane->mutex);
 	}
 }
 
-void stages_init(void) {
-	stage_init_lanes(check_in_stage.lanes, check_in_lane_buffers,
-			check_in_stage.lane_count, STAGE_KIND_CHECK_IN);
-	stage_init_lanes(departure_passport_stage.lanes, departure_passport_lane_buffers,
-			departure_passport_stage.lane_count, STAGE_KIND_PASSPORT_CONTROL);
-	stage_init_lanes(departure_security_stage.lanes, departure_security_lane_buffers,
-			departure_security_stage.lane_count, STAGE_KIND_SECURITY);
-
-	// Security servers start when the gate-buffer completion path is implemented.
-	stage_start_servers(&check_in_stage);
-	stage_start_servers(&departure_passport_stage);
-}
-
+/**
+ * @brief Stops the started servers and releases stage resources.
+ *
+ * @note Test-only: production has no teardown path.
+ */
 void stages_deinit(void) {
-	// Drain upstream first so no check-in server can enqueue after passport stops.
 	stage_request_stop(&check_in_stage);
 	stage_join_servers(&check_in_stage);
 	stage_request_stop(&departure_passport_stage);
@@ -415,5 +498,6 @@ void stages_deinit(void) {
 	stage_deinit_lanes(&check_in_stage);
 	stage_deinit_lanes(&departure_passport_stage);
 	stage_deinit_lanes(&departure_security_stage);
+	stage_deinit_lanes(&gate_stage);
 }
-
+#endif /* BUILD_TESTING */

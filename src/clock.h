@@ -4,9 +4,11 @@
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
-#define SIMULATION_MS_PER_TICK				(500)	// resolution of the clock
-#define REALTIME_TO_SIMULATION_MULTIPLIER	(80)	// simulation seconds per realtime second
-#define SIMULATION_MS_TO_TICKS(x)			(tick_t)((x)/SIMULATION_MS_PER_TICK)
+#define CEIL(x)		((int64_t)(x) + (((x) > (float)(int64_t)(x)) ? 1 : 0))
+
+#define REALTIME_TO_SIMULATION_MULTIPLIER	(80u)	// simulation seconds per realtime second
+#define SIMULATION_MS_PER_TICK				(500u)	// resolution of the clock
+#define SIMULATION_MS_TO_TICKS(x)			((tick_t)CEIL((x)/SIMULATION_MS_PER_TICK))
 
 
 /* Types -----------------------------------------------------------------------------------------*/

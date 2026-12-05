@@ -74,7 +74,8 @@ void test_check_in_and_passport_servers_forward_passenger_to_security(void) {
 	
 	flight.id = 1u;
 	flight.registrations_count = 1u;
-	flight.departure_time = 0u;
+	/* Keep the passengers inside the check-in window (T-180 to T-60). */
+	flight.departure_time = STAGE_MINUTES_TO_TICKS(120u);
 	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
 		passengers[i].id = i;
 		passengers[i].flight = &flight;

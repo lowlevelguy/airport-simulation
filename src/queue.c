@@ -20,7 +20,7 @@ void queue_init(queue_t* q, void* buffer, uint8_t buffer_alignment, uint8_t buff
 	q->ring_alignment = buffer_alignment;
 	q->ring_capacity = buffer_capacity;
 
-	(void)pthread_mutex_init(&q->mutex, NULL);
+	pthread_mutex_init(&q->mutex, NULL);
 	q->push_idx = 0;
 	q->pop_idx = 0;
 	q->size = 0;
@@ -31,7 +31,7 @@ queue_status_e queue_push(queue_t* q, const void* item, uint8_t item_size) {
 	assert(item != NULL);
 	assert(item_size == q->ring_alignment);
 
-	(void)pthread_mutex_lock(&q->mutex);
+	pthread_mutex_lock(&q->mutex);
 	
 	// Return error if queue is full
 	if (q->size >= q->ring_capacity) {
@@ -43,7 +43,7 @@ queue_status_e queue_push(queue_t* q, const void* item, uint8_t item_size) {
 	q->push_idx = U8((q->push_idx + 1) % q->ring_capacity);
 	q->size++;
 
-	(void)pthread_mutex_unlock(&q->mutex);
+	pthread_mutex_unlock(&q->mutex);
 
 	return QUEUE_STATUS_OK;
 }
@@ -53,7 +53,7 @@ queue_status_e queue_push_overwrite(queue_t* q, const void* item, uint8_t item_s
 	assert(item != NULL);
 	assert(item_size == q->ring_alignment);
 
-	(void)pthread_mutex_lock(&q->mutex);
+	pthread_mutex_lock(&q->mutex);
 	
 	memcpy(U8_PTR(q->ring_buffer) + q->push_idx * q->ring_alignment, item, q->ring_alignment);
 	q->push_idx = U8((q->push_idx + 1) % q->ring_capacity);
@@ -65,7 +65,7 @@ queue_status_e queue_push_overwrite(queue_t* q, const void* item, uint8_t item_s
 		q->pop_idx = U8((q->pop_idx + 1) % q->ring_capacity);
 	}
 
-	(void)pthread_mutex_unlock(&q->mutex);
+	pthread_mutex_unlock(&q->mutex);
 
 	return QUEUE_STATUS_OK;
 }
@@ -75,7 +75,7 @@ queue_status_e queue_pop(queue_t* q, void* item, uint8_t item_size) {
 	assert(item != NULL);
 	assert(item_size == q->ring_alignment);
 
-	(void)pthread_mutex_lock(&q->mutex);
+	pthread_mutex_lock(&q->mutex);
 
 	// Return error if queue is empty
 	if (q->size == 0) {
@@ -87,7 +87,7 @@ queue_status_e queue_pop(queue_t* q, void* item, uint8_t item_size) {
 	q->pop_idx = U8((q->pop_idx + 1) % q->ring_capacity);
 	q->size--;
 
-	(void)pthread_mutex_unlock(&q->mutex);
+	pthread_mutex_unlock(&q->mutex);
 
 	return QUEUE_STATUS_OK;
 }
@@ -99,7 +99,7 @@ void queue_deinit(queue_t* q) {
 	q->ring_alignment = 0;
 	q->ring_capacity = 0;
 
-	(void)pthread_mutex_destroy(&q->mutex);
+	pthread_mutex_destroy(&q->mutex);
 	
 	q->size = 0;
 	q->push_idx = 0;

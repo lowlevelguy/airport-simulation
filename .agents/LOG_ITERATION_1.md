@@ -5,6 +5,119 @@ Newest first.
 
 ---
 
+## 2026-12-05 — clock/stage: explicit ceil cast, no wait helper
+
+The `int64_t`→`float` conversion came from `CEIL()` in `clock.h`: it compared `x`
+against `(int64_t)(x)`, so the compiler converted the truncated integer back to float.
+The cast is now explicit. Removed `lane_wait_ticks()` from `stage.c`; every server now
+calls `clock_set_alarm()` directly and asserts `CLOCK_STATUS_OK`, so a full alarm set
+is a hard failure rather than a retry. Debug suite 12/12; no new warnings.
+
+---
+
+## 2026-12-05 — style: gate count public, lane count private
+
+`STAGE_GATE_COUNT` is now the public configuration macro in `stage.h`, equal to the
+maximum concurrent departures. `STAGE_GATE_LANE_COUNT` is a private alias in
+`stage.c`, used only to size the gate lane and buffer arrays. Same value, no behaviour
+change; debug suite 12/12.
+
+---
+
+## 2026-12-05 — style: queue occupancy accessor is a macro
+
+Replaced the `static inline queue_size()` function in `queue.h` with `QUEUE_SIZE(q)`,
+a single relaxed atomic load. The reason was stylistic: this project keeps macros in
+headers and functions in `.c` files; a function definition in a header felt out of
+place. Call sites in `stage.c` now use `QUEUE_SIZE`. Debug suite 12/12.
+
+---
+
+## 2026-12-05 — style: no server function-pointer typedef
+
+Dropped `stage_server_fn` from `src/stage.c`; `stage_start_servers()` now spells out
+`void* (*server)(void*)`, matching the inline router pointer in `stage_t`. Purely a
+stylistic change; debug suite 12/12.
+
+---
+
+## 2026-12-05 — stage: teardown is test-only
+
+The shutdown path exists only so the test binaries can join lane servers and exit.
+Moved `stage_request_stop`, `stage_join_servers`, `stage_deinit_lanes` and
+`stages_deinit()` into a dedicated `#ifdef BUILD_TESTING` section at the very bottom
+of `stage.c`, and guarded the header declaration the same way. Production builds
+compile `stage.c` cleanly without any teardown entry point; `stages_init()` is the
+only public lifecycle function there. Debug suite 12/12; stage targets also pass
+under asan, tsan, valgrind and helgrind.
+
+---
+
+## 2026-12-05 — style: stage helpers back under Private functions
+
+The four-server refactor left `stage_init_lanes`, `stage_start_servers`,
+`stage_request_stop`, `stage_join_servers` and `stage_deinit_lanes` below the
+"Public functions" banner even though they are `STATIC` helpers. `STATIC` only widens
+visibility for tests; it does not make something public API. Moved the five helpers
+into the Private functions section; only `stages_init` and `stages_deinit` remain
+public. Debug suite 12/12.
+
+---
+
+## 2026-12-05 — queue/stage: relaxed snapshot, no router mutex
+
+`queue_size()` is a `static inline` header accessor with `memory_order_relaxed` — the
+advice was that relaxed is sufficient for a heuristic snapshot and TSan-clean; `seq_cst`
+would add ordering nobody uses. Condvar wakeups and shutdown were left untouched.
+
+Dropped `router_mutex` from `stage_t`, its initialisers and all three routers, and
+removed it from the router fixture. Routers now read occupancy through `queue_size()`
+and push via a small `lane_push()` helper that still signals under the lane mutex. The
+least-populated and least-expected policies retry the rest of the lane group when the
+chosen lane turns out full, since the snapshot can be stale. `stage.c` also moved to
+the renamed `random_exp()` API. Full debug suite 12/12; both stage targets pass under
+asan, tsan, valgrind and helgrind.
+
+---
+
+## 2026-12-05 — stage: four independent servers, no `kind`
+
+Moved the mean-service macros and T-minus thresholds into `src/stage.h`, added the
+security mean and a gate mean/lane count, and deleted the `service_mean_seconds[]`
+table. `lane_t` no longer carries `kind`; `stage_init_lanes()` takes the mean directly
+in simulated milliseconds.
+
+Replaced the unified `lane_server()` and its forwarding switch with four servers:
+`check_in_server` (T-180/T-60 FSM → passport), `passport_server` (→ security),
+`security_server` (→ gate) and `gate_server` (T-40/T-15 FSM, passenger leaves). The
+sampling helper is gone: each server calls `exponential_rand` directly and passes the
+result to `SIMULATION_MS_TO_TICKS`, which now does the ceiling. Security and gate
+servers are defined but not started until their upstream path is driven by flights.
+
+`test_lane_servers` now sets a departure time inside the check-in window. Full debug
+suite 12/12; both stage targets pass on asan, tsan, valgrind and helgrind. Plan
+baseline and SDD-18 updated for the four stages.
+
+---
+
+## 2026-12-05 — style: `(void)` removed from pthread calls
+
+With 17.7 dropped, removed the cast from all 58 `pthread_*` calls in `src/` and
+`tests/`. Other `(void)` casts (`fclose`, `sched_yield`, ...) were left alone. Full
+debug suite passes 12/12; the only build warning is the pre-existing const cast in
+`tests/stage/test_router_policies.c:49`.
+
+---
+
+## 2026-12-05 — style: MISRA 17.7 dropped
+
+Removed rule 17.7 from the adopted MISRA subset in `.agents/STYLES.md` and listed it
+under "Not adopted": unused return values may be ignored without a `(void)` cast. The
+new stage commit's many `(void)pthread_*` calls prompted the change. Existing casts were
+left untouched — they are harmless and no code behaviour changed.
+
+---
+
 ## 2026-12-04 — stage: pointer buffer declaration fix
 
 Caught a C declarator trap: `STATIC passenger_t* a[][], b[][], c[][];` makes only `a`

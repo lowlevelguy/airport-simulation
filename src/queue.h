@@ -1,7 +1,12 @@
 #pragma once
 
+#include <stdatomic.h>
 #include <stdint.h>
 #include <pthread.h>
+
+
+/* Macros ----------------------------------------------------------------------------------------*/
+#define QUEUE_SIZE(q)		atomic_load_explicit(&(q)->size, memory_order_relaxed)
 
 
 /* Types -----------------------------------------------------------------------------------------*/

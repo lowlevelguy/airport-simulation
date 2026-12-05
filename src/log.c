@@ -171,7 +171,7 @@ LogStatus_e log_init(const log_config_t* config) {
 		logger.seq = 0u;
 	}
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }
@@ -193,7 +193,7 @@ LogStatus_e log_deinit(void) {
 	memset(&logger.config, 0, sizeof(logger.config));
 	logger.seq = 0u;
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }
@@ -214,7 +214,7 @@ LogStatus_e log_set_level(LogLevel_e level) {
 	}
 
 	logger.config.level = level;
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return LOG_STATUS_OK;
 }
@@ -250,7 +250,7 @@ LogStatus_e log_write(LogLevel_e level, const char* file, const char* func,
 		va_end(args);
 	}
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }

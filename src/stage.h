@@ -10,27 +10,33 @@
 
 
 /* Configuration ---------------------------------------------------------------------------------*/
-#define STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT	(3u)
-#define STAGE_DEPARTURE_PASSPORT_LANE_COUNT		(6u)
-#define STAGE_DEPARTURE_SECURITY_LANE_COUNT 	(4u)
+#define STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT			(3u)
+#define STAGE_DEPARTURE_PASSPORT_LANE_COUNT				(6u)
+#define STAGE_DEPARTURE_SECURITY_LANE_COUNT				(4u)
+#define STAGE_GATES_COUNT								(FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT)
+
+#define STAGE_CHECK_IN_MEAN_SERVICE_SECONDS				(300.0f)
+#define STAGE_DEPARTURE_PASSPORT_MEAN_SERVICE_SECONDS	(180.0f)
+#define STAGE_DEPARTURE_SECURITY_MEAN_SERVICE_SECONDS	(20.0f)
+#define STAGE_GATE_MEAN_SERVICE_SECONDS					(600.0f)
+
+#define STAGE_MINUTES_TO_TICKS(minutes) \
+	SIMULATION_MS_TO_TICKS((minutes) * 60u * 1000u)
+#define STAGE_CHECK_IN_OPENS_T_MINUS_TICKS				STAGE_MINUTES_TO_TICKS(180u)
+#define STAGE_CHECK_IN_CLOSES_T_MINUS_TICKS				STAGE_MINUTES_TO_TICKS(60u)
+#define STAGE_BOARDING_OPENS_T_MINUS_TICKS				STAGE_MINUTES_TO_TICKS(40u)
+#define STAGE_GATE_CLOSES_T_MINUS_TICKS					STAGE_MINUTES_TO_TICKS(15u)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
-typedef enum {
-	STAGE_KIND_CHECK_IN,
-	STAGE_KIND_PASSPORT_CONTROL,
-	STAGE_KIND_SECURITY,
-} stage_kind_e;
-
 typedef struct {
 	queue_t queue;
 	pthread_mutex_t mutex;
 	pthread_cond_t passenger_available;
 
-	float mean_serving_time;	// Mean service duration in simulated clock ticks.
+	float mean_serving_time;	// Mean service duration in simulated milliseconds.
 	_Atomic tick_t last_served_tick;
 	pthread_t server_thread;
-	stage_kind_e kind;
 	bool stop_requested;
 	bool server_started;
 } lane_t;
@@ -52,7 +58,6 @@ typedef enum {
 typedef struct stage {
 	lane_t* lanes;
 	const uint8_t lane_count;
-	pthread_mutex_t router_mutex;
 
 	/**
 	 * @brief Routes @p passenger to one of the lanes in @p stage, in accordance with the routing
@@ -73,6 +78,7 @@ typedef struct stage {
 extern stage_t check_in_stage;
 extern stage_t departure_passport_stage;
 extern stage_t departure_security_stage;
+extern stage_t gate_stage;
 
 /* Functions -------------------------------------------------------------------------------------*/
 /**
@@ -80,10 +86,11 @@ extern stage_t departure_security_stage;
  */
 void stages_init(void);
 
+#ifdef BUILD_TESTING
 /**
- * @brief Stops the check-in servers, drains their queues into passport control, drains passport
- * servers into security, and releases stage resources.
+ * @brief Stops the started servers and releases stage resources.
  *
- * @note No new passengers may be routed after this function starts.
+ * @note Test-only: production has no teardown path.
  */
 void stages_deinit(void);
+#endif /* BUILD_TESTING */
