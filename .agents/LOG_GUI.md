@@ -7,6 +7,173 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-05 — GUI scaffolding
+
+First code on the `gui` branch. Kept deliberately small.
+
+- **Build:** `-DSIM_BUILD_GUI=ON` adds `src/gui/` (off by default, so the back end and its tests
+  never fetch raylib). raylib 6.2 comes from `FetchContent`, pinned to the tag. `-DSIM_GUI_PLATFORM=Memory`
+  selects raylib's headless software renderer.
+- **Files:** `gfx_backend.h` (7 functions: open, close, should-close, frame begin and end, rect,
+  screenshot) with `gfx_raylib.c` the only file that includes `<raylib.h>`; `gui_layout.h/.c` (the
+  screen partition and the queue pitch and capacity maths, pure); `gui_palette.h`; `main_gui.c` (a
+  60 FPS loop that draws the partition and a sample queue; `--frames N` and `--screenshot FILE`
+  for headless runs). Nothing else from section 6.1 of the frontend plan yet.
+- **Tests:** `test_gui_layout` (capacities 18, 17, 15; the 14, 13, 12 gait limits; sprites never leave
+  the lane for 1..240 passengers; the partition) and, on the Memory platform, `gui_render` plus
+  `gui_golden`, a byte comparison with `tests/gui/golden/smoke.png`. Passes plain and under
+  ASan and UBSan, with no warnings under `sim_warnings`. `-Wno-aggregate-return` applies to
+  `gfx_raylib.c` only.
+- **Decisions found by running it:**
+  - raylib already has a software platform, so the planned `gfx_soft.c` second backend is
+    dropped (plan updated).
+  - The first smoke test passed on a blank image, which is why the golden comparison exists.
+  - An offscreen `RenderTexture2D` reads back blank on that platform and its screen read-back
+    is upside down and BGRA. The canvas is now drawn to the window under an integer-zoom
+    `Camera2D` (no render texture), and the read-back quirks are fixed in the Memory-only
+    branch of `gfx_save_screenshot`.
+  - `libm` must be linked explicitly on the Memory platform.
+- **MISRA 17.7 and `(void)`:** none needed so far, so `.agents/STYLES.md` is untouched. When the
+  model code starts locking mutexes, drop rule 17.7 as the user asked, in the same way as
+  iteration 1 (identical edit, so the merge is clean).
+- Not verified: the Desktop platform (no GL or display in this environment); only the
+  shared drawing code and the Memory platform were run.
+
+---
+
+## 2026-12-04 — Plane traffic and arrivals added to the GUI plan
+
+User observed that plane traffic and arrivals had been forgotten. Iteration 1 leaves both
+out of scope, but the GUI plan does not depend on that, so both are now planned and
+wireframed. Documentation and tools only; no GUI code yet.
+
+- **Views:** `6 AIR` (airfield) and `7 ARR` (arrivals) join the five existing views. The
+  airfield shows the single runway as a *shared resource* with queues for it (approach and
+  hold strips of plane glyphs), the four stands above the gate bays, a taxilane, two connectors
+  and every aircraft reported. The arrivals view mirrors the departure grammar (flow is down,
+  away from the aircraft): door strip, six passport lanes on the passport grid, curb. The map gets an arrivals strip (right to left, along rows 17..18) and an
+  airfield summary (`RWY BUSY`, `APP2 HLD1`). The sidebar swaps to arrival cards while views 6
+  and 7 are open, so it does not grow.
+- **Honesty:** nothing is drawn that the back end cannot report. A capability bit mask
+  (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`, proposed) turns each feature on; without a bit the
+  tab is disabled, the strip hidden and the stands show scenery planes. A new honesty class,
+  *interpolated state*, covers aircraft motion: position is a pure function of the reported
+  phase, its start tick and planned duration, clamped at the end of the phase. Without a
+  duration the aircraft hop between fixed positions (stepped mode). A scripted synthetic feed
+  lets the views be built before the model exists, and the top bar shows `SIM FEED` while it
+  is connected.
+- **Flight identity:** reusing the four tag patterns for arriving flights made `FL104` and
+  `AR501` look identical on the airfield. There are now eight patterns (four new: left bar,
+  cross, diagonals, X), minimum Hamming distance 4, asserted. Departing flights use slots 0..3,
+  arriving 4..7, colour is `slot mod 4`. Arriving tags also carry a point under the tag in UI,
+  and arriving passengers wear the tag on the left shoulder.
+- **Found by rendering:** the stand label collided with the pushback aircraft (labels moved to
+  row 1 and a short state word beside the aircraft), the `<` chevron glyph was missing from the
+  font, and sidebar sample numbers did not add up (D + I + B + OUT must equal deplaned).
+- **Numbers (asserted in `gui_checks.py`):** at 80x the illustrative phases last 0.75 s
+  (landing roll), 3.75 s (taxi), 2.25 s (pushback), 0.56 s (take-off roll) and 7.5 s
+  (approach), all at least 20 frames; a passport lane shows 11 queued plus 1 in service.
+- **Follow-up, same day (user: ground under aircraft should not be floor tiles):** the airfield
+  had reused the indoor tile floor with grout lines. It now has continuous airside surfaces (grass
+  infield, concrete apron with slab joints and oil stains, asphalt taxilane and connectors with
+  patches, runway with rubber streaks) with per-pixel grain and no grid. `gui_checks.py` asserts
+  the aircraft body contrasts at 3:1 or more with every surface, and that the grain stays quiet.
+- **Follow-up, 2026-12-05 (user: baggage claim is unneeded):** departing passengers carry no
+  baggage, so arriving ones do not claim any; baggage claim and the carousels are removed.
+  Arrivals are deplane, passport control, curb. The lanes grew to 15 queued plus 1 in service
+  (queue rows 3..13), the `BAG` pill and the `B:` card figure are gone (cards show `D` and `P`),
+  and the capability list no longer mentions baggage. "Immigration" is renamed "passport"
+  everywhere, to match the departure side.
+- **Open, for the back end:** shared or separate passport booths, airframe rotation, runway policy (one runway assumed) and the number of active arriving
+  flights (4 assumed). The front end works with either answer (data-driven lanes).
+- **Accepted limitation:** in a compressed downward lane a walking passenger shows front frames,
+  so the gait is the only cue and it is covered at the 11 px pitch; a lean frame is the fallback.
+
+---
+
+## 2026-12-03 — Frontend plan review: defects fixed, wireframes, richer passengers
+
+Critical review of `docs/gui/frontend-plan.md`, then a revision. Added two checking
+tools under `.agents/tools/` and wireframes under `docs/gui/mockups/`. No GUI code yet.
+
+Tools (need Pillow and numpy; run with `python3 -I`):
+
+- `gui_mockup.py OUT_DIR` renders the five views and a passenger sheet at 640 x 360
+  (saved at 2x). It asserts that regions do not overlap, that queues fit their slot
+  areas, and that at least 200 of the 240 passengers look different in their top 11 rows.
+- `gui_checks.py` asserts the colour, capacity and timing claims of the plan.
+
+Defects found and how they were resolved:
+
+- **Arithmetic:** the sidebar summed to 305 px in a 304 px viewport (cards are now 72 px
+  with a 4 px gap). The banner reached 10 px into row 1 and hid the bay headers (now one
+  tile-aligned row, `(64, 32, 368, 16)`). Visible queue capacities were wrong for check-in
+  (18, not 19) and security (15, not 16). The gate lounge claimed 32 seats from 4 banks of
+  4, which is 16.
+- **Gate capacity:** with the generation profile up to 40 passengers queue before the gate
+  opens and up to 60 wait. The bay is now 7 tiles (3 queue columns as a serpentine, 4
+  lounge columns), giving 51 and 68 slots at the 11 px pitch. Check-in and security use
+  the same 8-tile bay grid, so flight slot k is at the same x in all three views.
+- **Overlaps found by looking at the wireframes:** the service bar sat on the first queue
+  slot, the two-line header did not fit 16 px, the podium was over the wrong columns, the
+  alert badge hid the label `3 SECURITY`, and the 8th gate bar left its building.
+- **Colour:** text contrast was below 4.5:1 for several pairs (red text 1.7:1 on slate),
+  so text now sits only on Ink or Slate Dark and red is a fill. The livery set had pairs
+  at CIEDE2000 4 to 9 under colour blindness; it is replaced (blue, wine, ivory, lilac)
+  and every flight also has a pattern. Amber was used for two non-deadline meanings and
+  is now reserved for time pressure.
+- **Honesty:** the plan now classes everything drawn as state, derived transient or
+  scenery. Per-passenger courier dots implied a transit the back end does not model and
+  are replaced by flow chevrons driven by measured throughput. Aircraft are scenery until
+  an aircraft model exists. A service progress bar is only shown when the back end reports
+  the drawn duration. Missed passengers keep a persistent grey tag and red mark, which
+  also stops them being mistaken for the next flight that reuses the slot.
+- **Clock:** at 80x a seconds field flickers (1.33 simulated seconds per frame), so the
+  clock shows HH:MM and seconds only at 4x or below.
+
+Verified externally on 2026-12-03: Raylib tag `6.2` points at the commit the plan pins.
+The Kenney packs exist and are CC0 (`Tiny City`, `Tiny Factory`, `Tiny Town`, `Tiny Ski`,
+`Cursor Pixel Pack`, `Kenney Fonts`, and `UI Pack - Pixel Adventure`). Not verifiable
+from the pack pages: whether `Tiny City` has characters, doors or vehicles, the outline
+colour, and the pixel size of the fonts. The plan now makes a download-and-audit step a
+gate before the vertical slice.
+
+Passengers (on user feedback, "more detailed, more discernable"): rebuilt from parts
+(4 skin tones, 4 hair styles in 5 colours, glasses, backpack, scarf, 3 top styles in 6
+colours, trousers, suitcase) chosen from the passenger ID. Two palette collisions found
+by looking at the sheet were fixed: light skin matched a tan top, and auburn hair matched
+the alert red.
+
+Follow-up, same day: one standard skin colour (`#eaa56c`), on user request. The variety
+now comes from hair style and colour, a beard, glasses, backpack, scarf, and the top. Ginger
+hair was replaced by chestnut because it matched the skin, and a beard option brought the
+distinct looks back to 218 of 240 (it had dropped to 208). `gui_checks.py` now also asserts
+that hair, tops and scarf stay clearly different from the skin colour.
+
+Walking legs, on user request: a legs-only gait (together, left out and lifted, right out and
+lifted) at 70 ms per frame, and a back-facing frame, so a passenger in motion shows their
+back and a standing one faces the viewer. Rendering it showed that a 2 px leg change is
+invisible, so the stride is a silhouette change (legs spread, lifted leg shorter, lighter
+shoes). It also showed a limit: at the 11 px queue pitch the passenger behind covers the
+legs, so the gait is only visible at a pitch of 14 px or more (lanes of up to 14, 13 and 12
+passengers, the queue tail, and entry and exit walks); denser queues rely on the back-facing
+frame. The slot easing grew from 100 to 140 ms to fit two gait frames.
+
+Ground shadows were tried and dropped, on user feedback: the goal was more contrast between
+passengers, and a 15 % darkening under the feet was not noticeable (25 % was visible but not
+subtle). The code and plan text for them are removed. Instead the floors got detail
+("Floors" in section 3.2 of the frontend plan): two close tones in a checker, grout lines and
+deterministic flecks, in mid-dark low-saturation tones. This also fixed a real contrast
+problem: the old flat tan floor matched brown trousers and tops, and the light-slate floor
+matched light-slate tops. `gui_checks.py` asserts that detail stays within 1.35:1 of the base
+and that skin and the outline stand out from every floor.
+
+Open: the font acceptance test, the asset audit, the back-end additions listed in
+section 6.2 of the frontend plan (run-unique IDs, shared maxima, service duration, speed),
+and the transit and send-back visuals, which wait on the back end.
+
+---
+
 ## 2026-12-02 — Detailed frontend plan: Raylib, Kenney Tiny style, `640 x 360` layout
 
 Added `docs/gui/frontend-plan.md` and updated `docs/gui/plan.md` to reference it for the

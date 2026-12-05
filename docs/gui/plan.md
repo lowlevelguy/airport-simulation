@@ -7,6 +7,8 @@ Status: planning only. The GUI is built after the iteration 1 stage module lands
 - the **front end**: the program that draws the airport (detailed in [the frontend plan](frontend-plan.md));
 - the **telemetry thread**: the back-end thread that observes the simulation and talks to the front end.
 
+**The front end is a separate executable, built from its own CMake target, and runs as a separate process from the back end.** The two share no code or memory: only the socket and the protocol header (section 6.1) tie them together. Only the front end links the graphics library, so the back end builds and runs without it. The telemetry thread, by contrast, is a thread inside the back-end executable.
+
 The telemetry thread lives in the back end's code, but it exists only to serve the GUI, so it is planned here. Its interface to the rest of the back end is the observation interface (section 7).
 
 ## 1. Process
@@ -36,19 +38,23 @@ Playtest after each stage: team members watch a run, then list what is unclear, 
 
 The first version is read-only: it observes the back end and does not control the simulation.
 
+**Plane traffic and arrivals.** Iteration 1 leaves both out of scope, but the GUI is planned for the whole airport and does not wait for them: the front end has an airfield view and an arrivals view, which it draws only when the back end reports aircraft and arriving passengers (capability bits, section 6.2). The records the back end would need to report are *proposed* in [the frontend plan §6.3](frontend-plan.md#63-plane-traffic-and-arrivals-what-the-back-end-would-report). Until then a scripted synthetic feed drives them, and the HUD says so.
+
 ## 3. Views
 
-The front end has one global view and one interior view per stage. A persistent HUD is drawn over all of them.
+The front end has one global view, one interior view per departure stage, an airfield view and an arrivals view. A persistent HUD is drawn over all of them.
 
 | View | What it shows |
 | --- | --- |
 | Global view | The airport as a building-based map, one building per stage, used to choose the interior view. Each building carries status indicators (queue length, deadline alerts) so nothing important is hidden while another view is open. |
 | Check-in hall | Up to 12 counters, 3 per flight, with the passenger waiting line of each flight |
-| Passport control | 6 booths shared by all flights, with the common line |
-| Security | 4 lanes shared by all flights, with the common line |
+| Passport control | 6 booths shared by all flights, each with its own line |
+| Security | 4 lanes shared by all flights, each with its own line |
 | Gate area | Up to 4 gate waiting areas with their seated passengers, and one boarding lane per flight with its line |
+| Airfield | The runway as a shared resource, the 4 stands, the taxilane and connectors, every aircraft reported, and the approach and holding queues for the runway (capability `AIRCRAFT`) |
+| Arrivals | Arriving flights' doors, the passport lanes and the curb exit (no baggage claim, as departing passengers carry no baggage), with the passengers of arriving flights flowing from the aircraft to the curb (capability `ARRIVALS`) |
 
-**Persistent HUD:** simulation clock; flight cards (identifier, scheduled departure, countdown, registered passengers N, boarded and missed counts); banners for check-in opens and closes, boarding opens and gate closes.
+**Persistent HUD:** simulation clock; flight cards (identifier, scheduled departure, countdown, registered passengers N, boarded and missed counts); banners for check-in opens and closes, boarding opens and gate closes; the arrivals counters (passengers in the arrivals flow, aircraft on the airfield, passengers out); and, while the airfield or arrivals view is open, cards for the arriving flights in place of the departing ones.
 
 Every view is a projection of one model of the whole airport (section 6). Choosing a view changes only what is drawn, never what the front end receives.
 
@@ -60,7 +66,8 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 ## 5. Technical notes
 
 - Graphics library: **Raylib (`6.2`) in C11**, isolated behind a thin pointer-based `gfx_backend` wrapper (see [the frontend plan §2](frontend-plan.md#2-graphics-library-decision)).
-- Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via a `RenderTexture2D` with `TEXTURE_FILTER_POINT` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
+- Virtual resolution: `640 x 360`, integer-scaled (`2x` at 720p, `3x` at 1080p, `4x` at 1440p) via an integer-zoom `Camera2D` at `60 FPS` (see [the frontend plan §4](frontend-plan.md#4-virtual-resolution-scaling-and-exact-ui-layout)).
+- Executables: the back end and the front end are two separate executables (separate CMake targets, separate processes). The front end target is optional in the build, so back-end builds, tests and sanitizer runs never need the graphics library.
 - Front-end threads: the rendering loop on the main thread (Raylib/OpenGL requires this), and one communication thread that applies the stream from the back end to the model of the airport. The render loop copies a snapshot of the model under a mutex once per frame.
 - The model is a plain copy of the back end's state. Animation state belongs to the views, not to the model.
 - Dependencies on the back end: the observation interface and event feed (section 6), stable run-unique passenger and flight IDs so that sprites can be tracked, and the simulated clock speed (default 80 times real time).
@@ -83,9 +90,10 @@ The back end pushes. The front end is silent after a hello message that carries 
 
 | Message | Direction | Purpose |
 | --- | --- | --- |
-| Hello | Front end to back end | Protocol version handshake |
+| Hello | Front end to back end | Protocol version handshake. The reply carries the **capability bits** (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`; *proposed*): the front end draws only what the back end can report, so no feature is ever invented |
 | State change | Back end to front end | One event per state change, with a sequence number and the tick |
 | Full state | Back end to front end | The complete state, sent on connect, after an overflow, and periodically (proposed: about once per second). The front end replaces its model with it |
+| Aircraft and arrival events *(proposed, only with the capability bits)* | Back end to front end | Aircraft phase changes (with the planned duration when `AIRCRAFT_TIMING` is set), runway occupancy and queue changes, arriving flight states, and arrival stage entries and exits. The full state grows by the aircraft, runway and arrival lane records |
 | Heartbeat | Back end to front end | Sent by the sender thread on its own real-time timer (proposed: about 100 ms), carrying the current tick |
 
 **Failure detection.** A closed socket is detected immediately. Three missed heartbeats mean the back end is hung. Heartbeats with a tick that does not advance mean the simulation clock has stalled. Between heartbeats the front end extrapolates time from the last tick and the simulation speed.
@@ -112,8 +120,9 @@ It is one thread (proposed), waiting on the ring with a timeout equal to the hea
 Front-end design choices (graphics library, sprite sourcing and custom-asset rules, `640 x 360` exact layout, `60 FPS` target, and `80x` animation behaviour) are now settled in [the frontend plan](frontend-plan.md). Remaining open items on the back-end/protocol side and shared semantics:
 
 - **Inter-stage transitions (back-end semantics):** whether the back end keeps instantaneous stage transitions (SDD-02) or adds a simulated delay. On the front end, [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed) keeps logical state authoritative while showing brief non-blocking walkway couriers and `180 ms` exit pops.
+- **Plane traffic and arrivals model** (back-end semantics, *proposed* in [the frontend plan §6.3](frontend-plan.md#63-plane-traffic-and-arrivals-what-the-back-end-would-report)): shared or separate passport booths, whether an airframe arrives and then departs, the runway policy (one shared runway assumed) and the number of active arriving flights (4 assumed).
 - **Message and event list:** the header layout, the message types, the state-change events and the layout of the full state are still to be defined.
 - **Overflow policy details:** the ring buffer size, and the periods of the heartbeat and the full state.
 - **Missed and sent-back passengers:** exact back-end send-back rule depends on iteration 1; front-end missed-passenger pop/counter behaviour is specified in [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed).
 - **Controls** such as pause or speed change: not in the first version (read-only local inspection controls are defined in [the frontend plan §5.1](frontend-plan.md#51-read-only-controls)).
-- **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to the six airport-specific gaps listed in [the frontend plan §3.3](frontend-plan.md#33-missing-sprites--style-matching-design-rules).
+- **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to the nine airport-specific groups listed in [the frontend plan §3.3](frontend-plan.md#33-missing-sprites--style-matching-design-rules).
