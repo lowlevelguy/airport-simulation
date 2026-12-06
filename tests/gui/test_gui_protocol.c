@@ -113,6 +113,10 @@ static void test_an_element_is_four_bytes_with_fixed_offsets(void) {
 	gui_element_encode(buf, &flight);
 	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){0, 7, 0x02, 0x03}), buf, 4);
 
+	gui_element_t assigned = {.type = GUI_ELEMENT_FLIGHT_ASSIGNED, .flight_id = 9, .check_in_group = 2, .gate = 3};
+	gui_element_encode(buf, &assigned);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){3, 9, 2, 3}), buf, 4);
+
 	gui_element_t created = {.type = GUI_ELEMENT_PASSENGER_CREATED, .flight_id = 2, .passenger_id = 0x0504};
 	gui_element_encode(buf, &created);
 	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){1, 2, 0x04, 0x05}), buf, 4);
@@ -125,6 +129,7 @@ static void test_an_element_is_four_bytes_with_fixed_offsets(void) {
 static void test_each_element_type_round_trips(void) {
 	gui_element_t in[] = {
 		{.type = GUI_ELEMENT_FLIGHT_CREATED, .flight_id = 255, .departure_tick = 65535},
+		{.type = GUI_ELEMENT_FLIGHT_ASSIGNED, .flight_id = 200, .check_in_group = 3, .gate = 1},
 		{.type = GUI_ELEMENT_PASSENGER_CREATED, .flight_id = 3, .passenger_id = 40000},
 		{.type = GUI_ELEMENT_PASSENGER_MOVED, .location = GUI_LOCATION(4, 15), .passenger_id = 1},
 	};
@@ -151,7 +156,7 @@ static void test_location_packs_stage_low_and_lane_high(void) {
 }
 
 static void test_unknown_element_type_is_rejected(void) {
-	uint8_t buf[GUI_ELEMENT_SIZE] = {3, 0, 0, 0};
+	uint8_t buf[GUI_ELEMENT_SIZE] = {4, 0, 0, 0};
 	gui_element_t out;
 
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_ERR_TYPE, gui_element_decode(buf, &out));

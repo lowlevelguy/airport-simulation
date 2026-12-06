@@ -102,14 +102,15 @@ outer = min(worst(LIVERY[a], s) for a in names for s in (GREEN, AMBER, RED))
 print(f"livery worst CIEDE2000: within set {inner:.1f}, against status {outer:.1f}")
 assert inner >= 15 and outer >= 15
 
-# ---- 3. tag patterns: 8 slots (0-3 departing, 4-7 arriving), pairwise Hamming distance >= 4 of 16 ----
+# ---- 3. tag patterns: 8 slots (0-3 departing, 4-7 arriving) + 1 unknown, pairwise Hamming distance >= 4 of 16 ----
 pats = [lambda i, j: True, lambda i, j: i in (0, 3) or j in (0, 3), lambda i, j: (i + j) % 2 == 0,
         lambda i, j: j < 2,
         lambda i, j: i < 2, lambda i, j: i in (1, 2) or j in (1, 2), lambda i, j: (i + j) % 4 < 2,
-        lambda i, j: i == j or i + j == 3]
+        lambda i, j: i == j or i + j == 3,
+        lambda i, j: j >= 2]   # 8: the unknown-flight tag (bottom bar)
 bits = [[p(i, j) for j in range(4) for i in range(4)] for p in pats]
 ham = min(sum(a != b for a, b in zip(x, y)) for x, y in itertools.combinations(bits, 2))
-print("tag pattern minimum Hamming distance over 8 slots:", ham)
+print("tag pattern minimum Hamming distance over 8 slots and the unknown tag:", ham)
 assert ham >= 4
 assert all(6 <= sum(b) <= 16 for b in bits), "a pattern is too sparse to read at 4 x 4"
 # ---- 3b. character sub-palette (section 3.2): one skin colour, no clashes ----

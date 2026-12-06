@@ -35,7 +35,8 @@ FLIGHT_NAMES = ["FL104", "FL207", "FL311", "FL418"]
 # LIVERY[slot % 4], so the pattern (never the colour alone) identifies the flight.
 PATTERNS = [lambda i, j: True, lambda i, j: i in (0, 3) or j in (0, 3), lambda i, j: (i + j) % 2 == 0,
             lambda i, j: j < 2, lambda i, j: i < 2, lambda i, j: i in (1, 2) or j in (1, 2),
-            lambda i, j: (i + j) % 4 < 2, lambda i, j: i == j or i + j == 3]
+            lambda i, j: (i + j) % 4 < 2, lambda i, j: i == j or i + j == 3,
+            lambda i, j: j >= 2]   # 8: unknown flight (bottom bar), Slate Light
 # character sub-palette (frontend-plan.md 3.2): clothing never uses status or livery hues
 SKIN = TAN_L                                  # one standard skin colour, #eaa56c
 HAIRS = ["#2a1c24", "#8b5a2b", "#d8b878", "#c0cbdc", "#5a3a2a"]       # black brown blond grey chestnut

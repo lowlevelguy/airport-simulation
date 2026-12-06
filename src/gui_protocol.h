@@ -45,6 +45,7 @@ typedef enum {
 	GUI_ELEMENT_FLIGHT_CREATED = 0,
 	GUI_ELEMENT_PASSENGER_CREATED = 1,	// a passenger that has not been routed to a lane yet
 	GUI_ELEMENT_PASSENGER_MOVED = 2,	// into a lane (appended at its tail) or out (REMOVED)
+	GUI_ELEMENT_FLIGHT_ASSIGNED = 3,	// the check-in lane group and the gate of a flight
 } gui_element_type_e;
 
 /**
@@ -59,17 +60,20 @@ typedef struct {
 } gui_header_t;
 
 /**
- * Wire layout, byte offsets: 0 type, 1 `flight_id` or `location`, 2..3 `passenger_id` or
- * `departure_tick`. Only the fields of the element's type are encoded and decoded.
+ * Wire layout, byte offsets: 0 type, then the fields of that type. Only the fields of the
+ * element's type are encoded and decoded.
  *
- *   FLIGHT_CREATED:    flight_id, departure_tick
- *   PASSENGER_CREATED: flight_id, passenger_id
- *   PASSENGER_MOVED:   location, passenger_id
+ *   FLIGHT_CREATED:    1 flight_id, 2..3 departure_tick
+ *   FLIGHT_ASSIGNED:   1 flight_id, 2 check_in_group, 3 gate
+ *   PASSENGER_CREATED: 1 flight_id, 2..3 passenger_id
+ *   PASSENGER_MOVED:   1 location, 2..3 passenger_id
  */
 typedef struct {
 	uint8_t type;				// gui_element_type_e
 	uint8_t flight_id;
 	uint8_t location;
+	uint8_t check_in_group;		// lanes 3 * group .. 3 * group + 2
+	uint8_t gate;
 	uint16_t passenger_id;		// run-unique
 	tick_t departure_tick;
 } gui_element_t;

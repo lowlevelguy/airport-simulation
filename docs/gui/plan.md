@@ -93,17 +93,18 @@ The telemetry thread sends and the front end receives, UDP-style: **no connectio
 | 4 | u16 | `seq` | Counts updates and snapshots only, and wraps. Reserved for a heartbeat. Only used to count dropped packets |
 | 6 | u16 | `tick` | Simulation tick (`tick_t`) when the packet was built |
 
-**Elements, 4 bytes each** (offset 0 `type`, offset 1 a `u8`, offsets 2..3 a `u16`):
+**Elements, 4 bytes each** (offset 0 `type`, then the fields of that type, in the order of the table):
 
 | Type | Value | `u8` | `u16` | Meaning |
 | --- | --- | --- | --- | --- |
 | `FLIGHT_CREATED` | `0` | `flight_id` | `departure_tick` | A departing flight exists and leaves at that tick. Its state (registration, boarding, closed) is derived by the front end from the tick and from what passengers do at its gate; there is no flight-state or flight-removal element |
 | `PASSENGER_CREATED` | `1` | `flight_id` | `passenger_id` | A passenger exists but has **not been routed to a lane yet** (still walking in), and belongs to that flight |
+| `FLIGHT_ASSIGNED` | `3` | `flight_id`, `check_in_group`, `gate` (three `u8`) | | The flight's three check-in lanes (`3 * group .. 3 * group + 2`) and its gate. Sent right after `FLIGHT_CREATED`. The gate is also the flight's tag slot (four gates, four departing slots) |
 | `PASSENGER_MOVED` | `2` | `location` | `passenger_id` | The passenger is now in that lane, appended **at its tail** (queue order is arrival order); `0xFF` means removed (boarded, missed the deadline or left) |
 
 `location` packs the stage in the low nibble and the lane in the high one. There is **no transit location**: a move is instantaneous in the model, and the front end animates the walk (the walk time is taken from the service time of the stage by the back end). `passenger_id` is run-unique.
 
-**Snapshots** are built from a global state object that the simulation modules update as they report changes, next to the update buffer; they never read the buffer. A snapshot lists every live flight, then the passengers in each lane head to tail as `PASSENGER_MOVED` elements. A passenger that is **absent** from a snapshot is removed by the front end, which is how a lost removal is repaired. *Open:* a passenger first seen in a snapshot has no flight, so the proposal is that a snapshot sends a `PASSENGER_CREATED` element for every live passenger, before its `PASSENGER_MOVED`.
+**Snapshots** are built from a global state object that the simulation modules update as they report changes, next to the update buffer; they never read the buffer. A snapshot lists every live flight, then the passengers in each lane head to tail as `PASSENGER_MOVED` elements. A passenger that is **absent** from a snapshot is removed by the front end, which is how a lost removal is repaired. A snapshot does not send `PASSENGER_CREATED`. A passenger first seen in one gets its flight from the check-in lane group or gate it stands in (`FLIGHT_ASSIGNED`); one in a shared passport or security lane has no known flight and wears the reserved **unknown-flight tag** (frontend plan 3.2) for the rest of its stay. This edge case is rare and not worth bytes.
 
 A datagram shorter than the header or than `count` elements, with a wrong `magic` or with an unknown `kind` or element type is discarded, and the next one is read: there is nothing to resynchronise. A heartbeat's `count` and `seq` may hold any value and are ignored (the codec writes zero and reads zero).
 

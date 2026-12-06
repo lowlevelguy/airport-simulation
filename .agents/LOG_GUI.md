@@ -21,8 +21,12 @@ Decided with the user and implemented in `src/gui_protocol.*` (`gui_element_enco
 - **No transit location:** the walk is animated by the front end, its time subtracted from the
   stage's service time by the back end; a move that arrives mid-walk retargets.
 - **Snapshots** come from a global state object, not from the update buffer.
-- **Open:** a passenger first seen in a snapshot has no flight, so snapshots probably have to
-  send `PASSENGER_CREATED` for every live passenger. Aircraft elements wait for the back end.
+- **`FLIGHT_ASSIGNED` (type 3, `[flight_id][check_in_group][gate]`):** the three check-in lanes
+  and the gate of a flight; the gate is the tag slot.
+- **Snapshots send no `PASSENGER_CREATED`:** a passenger first seen in one gets its flight from
+  the check-in group or gate it stands in; otherwise it wears a reserved **unknown-flight tag**
+  (ninth pattern, bottom bar in Slate Light). Rare, so not worth bytes.
+- Aircraft elements wait for the back end.
 
 ---
 

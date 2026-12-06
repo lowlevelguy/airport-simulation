@@ -69,6 +69,8 @@ void gui_element_encode(uint8_t* out, const gui_element_t* element) {
 
 	if (element->type == GUI_ELEMENT_FLIGHT_CREATED) {
 		wide = element->departure_tick;
+	} else if (element->type == GUI_ELEMENT_FLIGHT_ASSIGNED) {
+		wide = (uint16_t)((uint16_t)element->check_in_group | (uint16_t)((uint16_t)element->gate << 8));
 	} else if (element->type == GUI_ELEMENT_PASSENGER_MOVED) {
 		narrow = element->location;
 	} else {
@@ -82,7 +84,7 @@ void gui_element_encode(uint8_t* out, const gui_element_t* element) {
 }
 
 gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* element) {
-	if (in[0] > GUI_ELEMENT_PASSENGER_MOVED) {
+	if (in[0] > GUI_ELEMENT_FLIGHT_ASSIGNED) {
 		return GUI_PROTOCOL_ERR_TYPE;
 	}
 
@@ -93,6 +95,10 @@ gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* eleme
 	if (in[0] == GUI_ELEMENT_FLIGHT_CREATED) {
 		element->flight_id = in[1];
 		element->departure_tick = (tick_t)wide;
+	} else if (in[0] == GUI_ELEMENT_FLIGHT_ASSIGNED) {
+		element->flight_id = in[1];
+		element->check_in_group = in[2];
+		element->gate = in[3];
 	} else if (in[0] == GUI_ELEMENT_PASSENGER_MOVED) {
 		element->location = in[1];
 		element->passenger_id = wide;
