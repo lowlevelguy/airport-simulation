@@ -26,6 +26,9 @@ Plan rewritten after the user's answers.
 - **Answers recorded:** Python yes; back-end extensions yes, probably iteration 3; surrogate with
   numba (or a fast C version), judged by training time, measured in M1; floating point allowed at
   inference.
+- **Confirmed later the same day:** the cost weights above, a maximum gate hold of 10 minutes,
+  no cap on training time, and no fast C fallback (numba only; speed measured in M1 and reported).
+  Nothing is left open for M1.
 
 ---
 

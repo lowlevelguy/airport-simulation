@@ -2,7 +2,7 @@
 
 This is the plan for the `ml` branch, which is dedicated to **model training**. It starts from `master` and only picks up changes by merging `master` in. It delivers trained models, their file format and test vectors. The code that loads and runs them in the back end lands on the back-end branches (iteration 3 at the earliest), not here.
 
-Status: **agreed in outline, 2026-12-07.** Items marked *to confirm* are still open (section 10).
+Status: **agreed in outline, 2026-12-07.** Every item is settled (section 10).
 
 ## 1. Purpose and scope
 
@@ -28,7 +28,7 @@ The project statement is that the airport decides how shared resources are alloc
 
 ## 3. Common cost unit
 
-One unit is **one passenger-minute**, so that the decisions are comparable and the weights have a meaning. These weights are **proposed values** (*to confirm*; they were not fixed before), chosen so that the trade-offs are real and none of the terms dominates trivially:
+One unit is **one passenger-minute**, so that the decisions are comparable and the weights have a meaning. These weights are **confirmed values**, chosen so that the trade-offs are real and none of the terms dominates trivially:
 
 | Term | Weight | Reasoning |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ All parameters come from the iteration 1 plan: check-in has 3 lanes per flight (
 ### 4.2 Gate hold
 
 - **Today:** the gate closes at T-15 (SRS-T-04); passengers who reach it later miss the flight.
-- **MDP:** at the scheduled close and then every minute, hold for one more minute or close, up to a maximum hold (proposed: 10 minutes). It is an optimal-stopping problem with a few decisions per flight. The cost is the missed-passenger and departure-delay terms.
+- **MDP:** at the scheduled close and then every minute, hold for one more minute or close, up to a maximum hold (10 minutes). It is an optimal-stopping problem with a few decisions per flight. The cost is the missed-passenger and departure-delay terms.
 - **State:** passengers checked in and not yet boarded, split by where they are (passport queue, security queue, gate area), the lengths of those queues, and the minutes held.
 - **Baselines:** never hold (current behaviour); always hold a fixed time; hold while at least `m` passengers are still before the gate and the budget remains.
 - **Learned methods:**
@@ -67,7 +67,7 @@ All parameters come from the iteration 1 plan: check-in has 3 lanes per flight (
 
 Each comparison uses the same MDP and the same evaluation seeds.
 
-- **Equal budget.** The same number of environment steps (proposed ceiling: 2 million for staffing, 200 thousand for gate hold) and the same number of hyperparameter trials, tuned on the validation seeds. A target of **at most 30 minutes of CPU training per run** (*to confirm* against the machine).
+- **Equal budget.** The same number of environment steps (proposed ceiling: 2 million for staffing, 200 thousand for gate hold) and the same number of hyperparameter trials, tuned on the validation seeds. There is **no cap on training time**; the step budget is what bounds a run, and training time is reported.
 - **Several learner seeds.** Each method is trained **5 times** with different learner seeds, because RL results vary from run to run. Results are the mean and the spread across those runs.
 - **Evaluation.** Each trained policy is evaluated on the same 500 test seeds, paired with the baselines, with a bootstrap 95% confidence interval of the cost difference.
 - **What is reported:** final cost and its components; the **learning curve** (cost against environment steps, which shows sample efficiency); training time; spread across learner seeds; the robustness scenario; the model size and inference cost; and the constraint check (no time window of section 5.3 of the iteration plan violated).
@@ -82,7 +82,7 @@ Each comparison uses the same MDP and the same evaluation seeds.
 
 **Plan:** a separate **surrogate**: a discrete-event simulation (a time-ordered event heap, no threads, no real-time clock) that reproduces the stochastic model of the iteration 1 plan: the lanes as M/M/1 servers, the time windows, the generation profiles, the per-passenger stage pipeline.
 
-- **Implementation:** Python compiled with **numba**. numpy alone does not speed up a sequential event loop, but numba does, and keeps the simulation exact. If numba proves impractical the fallback is a small C library called from Python. Both are decided by a measurement in milestone M1 (*estimate: well under 10 ms per episode*).
+- **Implementation:** Python compiled with **numba**. numpy alone does not speed up a sequential event loop, but numba does, and keeps the simulation exact. There is no C fallback. The speed is measured in milestone M1 (*estimate: well under 10 ms per episode*) and reported.
 - **Interface:** each decision is a standard `reset(seed)` and `step(action)` environment, so every algorithm plugs in unchanged.
 
 **Calibration.** The surrogate is only useful if it matches the real model. Whenever the C simulation runs end to end (the `main` on `master` is currently still the clock test program), a calibration script runs it on a set of seeds, reads its event log (SDD-14) and compares, per queue: mean waiting time, mean and maximum length, and, per flight, the counts of passengers checked in, boarded and missed (SRS-F-06). Distributions have to agree within a stated tolerance (proposed: mean waits within 5%, miss fractions within one percentage point). It matches **distributions, not trajectories**: the random streams differ.
@@ -135,7 +135,7 @@ ml/
 | Milestone | Content | Done when |
 | --- | --- | --- |
 | **M0** | This plan agreed | Recorded in the log (this entry) |
-| **M1** | Surrogate of the passenger side, the two environments, metrics, the current behaviour and the baselines, speed measurement (numba or C), calibration script | Tests pass; baseline numbers are reproducible; the measured speed decides the implementation; the calibration script runs against a C event log when one exists |
+| **M1** | Surrogate of the passenger side, the two environments, metrics, the current behaviour and the baselines, speed measurement, calibration script | Tests pass; baseline numbers are reproducible; the measured speed is recorded; the calibration script runs against a C event log when one exists |
 | **M2** | Staffing: Erlang-C, threshold, policy search, DQN, PPO, with the comparison report | Report with intervals on the test seeds; the adopted model, format spec and golden vectors if one wins |
 | **M3** | Gate hold: baselines, policy search, Q-learning, dynamic programming, with the comparison report | As M2 |
 | **M4** | Joint evaluation of staffing and gate hold together, final report | Both decisions evaluated together on the test seeds |
@@ -145,10 +145,12 @@ ml/
 Answered by the team on 2026-12-07:
 
 1. **Language:** Python is acceptable for offline training.
-2. **Cost weights:** accepted in principle; the concrete values of section 3 were proposed afterwards (*to confirm*).
+2. **Cost weights:** the values of section 3 are accepted.
 3. **Back-end extensions:** accepted broadly, probably iteration 3.
-4. **Training environment:** the surrogate if numpy and similar tools make it fast enough, otherwise a fast C version. The requirement is acceptable training times, which M1 measures.
+4. **Training environment:** the numba surrogate, with no C fallback and no cap on training time.
 5. **Floating point** at inference on the back end: allowed.
 6. **Aircraft parameters:** needed only for the parked runway work.
 
-Still to confirm: the concrete cost weights of section 3, the training time budget (30 minutes per run) against the actual machine, and the maximum gate hold (10 minutes).
+7. **Maximum gate hold:** 10 minutes.
+
+Nothing is left to confirm for milestone M1.
