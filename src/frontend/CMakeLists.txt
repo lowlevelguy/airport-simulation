@@ -105,3 +105,52 @@ if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
 	set_tests_properties(gui_art_render PROPERTIES FIXTURES_SETUP gui_art TIMEOUT ${SIM_TEST_TIMEOUT})
 	set_tests_properties(gui_art_golden PROPERTIES FIXTURES_REQUIRED gui_art)
 endif ()
+
+# ---- Drawn views ----------------------------------------------------------------------------
+# Helpers shared by the five views (gui_view_*.c).
+target_sources(airport_gui PRIVATE gui_view_common.c)
+
+# View harness: plays the in-process scenario up to a moment and saves one view, for developing
+# and checking the views (usage in tests/gui/gui_view_harness.c). It links what airport_gui links
+# except main.c, gui_app.c and gui_hud.c: it fills the application state itself.
+add_executable(gui_view_harness
+	${CMAKE_SOURCE_DIR}/tests/gui/gui_view_harness.c
+	gfx_raylib.c
+	gui_font.c
+	gui_draw.c
+	gui_views.c
+	gui_view_common.c
+	gui_view_map.c
+	gui_view_checkin.c
+	gui_view_passport.c
+	gui_view_security.c
+	gui_view_gate.c
+	gui_layout.c
+	gui_store.c
+	gui_derive.c
+	gui_link.c
+	gui_anim.c
+	gui_net.c
+	sim/sim_scenario.c
+	${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
+target_include_directories(gui_view_harness PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${CMAKE_CURRENT_SOURCE_DIR}/sim
+	${CMAKE_SOURCE_DIR}/src
+	${CMAKE_SOURCE_DIR}/src/backend
+)
+target_link_libraries(gui_view_harness PRIVATE sim_warnings raylib m)
+
+if (SIM_GUI_PLATFORM STREQUAL "Memory")
+	target_compile_definitions(gui_view_harness PRIVATE SIM_GUI_MEMORY)
+endif ()
+
+# Headless smoke runs of the five views at the busy moment of the scenario (no golden image yet).
+if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
+	foreach (view 1 2 3 4 5)
+		add_test(NAME gui_view_${view} COMMAND gui_view_harness
+			${CMAKE_CURRENT_BINARY_DIR}/view_${view}.png ${view} 12000)
+		set_tests_properties(gui_view_${view} PROPERTIES TIMEOUT ${SIM_TEST_TIMEOUT})
+	endforeach ()
+endif ()
