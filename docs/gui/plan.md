@@ -74,7 +74,7 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 ## 6. Back-end contract
 
-The telemetry thread sends and the front end receives, UDP-style: **no connection, no ACK, no retransmission**. The thread is always sending, the front end can start listening at any moment, and the periodic snapshot repairs whatever was lost. "Server" and "client" are avoided because the telemetry thread pushes. The transport (*proposed*: a UNIX domain **datagram** socket, so one packet is one datagram, delivered whole or not at all, with no framing to recover) is still to be confirmed; the packet format below does not depend on it.
+The telemetry thread sends and the front end receives, UDP-style: **no connection, no ACK, no retransmission**. The thread is always sending, the front end can start listening at any moment, and the periodic snapshot repairs whatever was lost. "Server" and "client" are avoided because the telemetry thread pushes. The transport is a UNIX domain **datagram** socket (`AF_UNIX`, `SOCK_DGRAM`): one packet is one datagram, delivered whole or not at all, with no framing to recover and no IP or UDP layer. The front end binds the socket path; the back end sends non-blocking and ignores errors (a missing or slow front end just means skipped packets, which the next snapshot repairs).
 
 ### 6.1 Format
 

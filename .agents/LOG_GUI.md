@@ -25,8 +25,9 @@ Header agreed with the user and implemented; the element format is deliberately 
   which replaces the old "snap beyond 3 slots or after a resync" rule 2 of the frontend plan.
 - **The u16 tick** follows from `tick_t` in `clock.h`; at 80x it wraps after about 6.8 minutes of
   real time, so receivers must compare ticks modulo 2^16. `seq` is u16 for the same size reason.
-- **Transport:** UDP-like (no connection, ACK or retransmission) is decided; the concrete socket
-  (UNIX datagram proposed) is still open. The plan says so.
+- **Transport:** UDP-like semantics (no connection, ACK or retransmission), carried by an
+  `AF_UNIX` `SOCK_DGRAM` socket (decided; no UDP layer, so no raw socket either). The front end
+  binds, the back end sends non-blocking and ignores errors.
 - **Parked:** the element format; passenger-centric movement is the leading candidate (a slot
   index was called fragile by the user, so run-unique IDs are likely the key); one packet per
   transition is tentative; where the telemetry state lives.
