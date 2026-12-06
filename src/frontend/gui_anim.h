@@ -84,6 +84,9 @@ typedef struct {
 	uint32_t dur_ms;			// 0 when settled
 	uint32_t step_ms;			// time spent moving, for the gait phase
 	bool back;
+	bool walk;					// linear walk timed by distance; false: ease-out slot shift
+	uint8_t slot;				// last known tag slot and missed flag, for its exit ghost
+	bool missed;
 } gui_anim_rec_t;
 
 typedef struct {
