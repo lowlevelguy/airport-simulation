@@ -75,3 +75,33 @@ if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
 	set_tests_properties(gui_render PROPERTIES FIXTURES_SETUP gui_smoke TIMEOUT ${SIM_TEST_TIMEOUT})
 	set_tests_properties(gui_golden PROPERTIES FIXTURES_REQUIRED gui_smoke)
 endif ()
+
+# Art sheet: every sprite, floor and furniture piece of gui_draw.c on one canvas, saved as a PNG
+# and compared with a committed golden image on the Memory platform.
+add_executable(gui_art_sheet
+	${CMAKE_SOURCE_DIR}/tests/gui/gui_art_sheet.c
+	gfx_raylib.c
+	gui_draw.c
+	gui_font.c
+	gui_layout.c
+)
+target_include_directories(gui_art_sheet PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${CMAKE_CURRENT_SOURCE_DIR}/sim
+	${CMAKE_SOURCE_DIR}/src
+	${CMAKE_SOURCE_DIR}/src/backend
+)
+target_link_libraries(gui_art_sheet PRIVATE sim_warnings raylib m)
+
+if (SIM_GUI_PLATFORM STREQUAL "Memory")
+	target_compile_definitions(gui_art_sheet PRIVATE SIM_GUI_MEMORY)
+endif ()
+
+if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
+	set(ART_PNG ${CMAKE_CURRENT_BINARY_DIR}/art_sheet.png)
+	add_test(NAME gui_art_render COMMAND gui_art_sheet ${ART_PNG})
+	add_test(NAME gui_art_golden COMMAND ${CMAKE_COMMAND} -E compare_files ${ART_PNG}
+		${CMAKE_SOURCE_DIR}/tests/gui/golden/art_sheet.png)
+	set_tests_properties(gui_art_render PROPERTIES FIXTURES_SETUP gui_art TIMEOUT ${SIM_TEST_TIMEOUT})
+	set_tests_properties(gui_art_golden PROPERTIES FIXTURES_REQUIRED gui_art)
+endif ()
