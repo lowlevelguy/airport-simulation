@@ -53,6 +53,7 @@ typedef enum {
 typedef struct stage {
 	lane_t* lanes;
 	uint8_t lane_count;
+	uint8_t telemetry_stage;
 
 	/**
 	 * @brief Routes @p passenger to one of the lanes in @p stage, in accordance with the routing

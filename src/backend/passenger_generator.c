@@ -8,6 +8,7 @@
 #include "passenger_generator.h"
 #include "random.h"
 #include "stages/check_in.h"
+#include "telemetry.h"
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
@@ -69,10 +70,14 @@ static void* passenger_generator_worker(void* params) {
 			generator->result = PASSENGER_GENERATOR_STATUS_CLOCK_ERROR;
 			return NULL;
 		}
+		telemetry_require_ok(telemetry_passenger_created(&generator->passengers[i]),
+			"passenger arrival");
 
 		// Retry while the flight's check-in lanes are full, and give up at T-60.
 		for (;;) {
 			if (generator_ticks_until(close_tick, clock_get_tick_count()) <= 0) {
+				telemetry_require_ok(telemetry_passenger_removed(&generator->passengers[i],
+					EVENT_LOG_MISSED_AT_CHECK_IN), "unrouted check-in passenger");
 				LOG_INFO("passenger %u was not routed to check-in (flight %u)",
 					(unsigned)generator->passengers[i].id,
 					(unsigned)generator->flight->id);
@@ -143,7 +148,9 @@ passenger_generator_status_e passenger_generator_init(passenger_generator_t* gen
 		(uint32_t)(STAGE_MINUTES_TO_TICKS(90u) - STAGE_CHECK_IN_CLOSES_T_MINUS_TICKS);
 
 	for (uint8_t i = 0u; i < generator->passenger_count; i++) {
-		passenger_init(&passengers[i], i, flight);
+		uint16_t passenger_id = (uint16_t)(((uint16_t)flight->id
+			* (uint16_t)FLIGHT_MAX_REGISTRATIONS) + (uint16_t)i);
+		passenger_init(&passengers[i], passenger_id, flight);
 
 		uint32_t arrival;
 		const uint32_t phase = random_uniform_uint(8u);

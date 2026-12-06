@@ -6,6 +6,7 @@
 #include "log.h"
 #include "passport.h"
 #include "random.h"
+#include "telemetry.h"
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
@@ -88,6 +89,7 @@ static void* check_in_server(void* params) {
 stage_t check_in_stage = {
 	.lanes = check_in_lanes,
 	.lane_count = STAGE_CHECK_IN_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_CHECK_IN,
 	.router = router_check_in,
 };
 

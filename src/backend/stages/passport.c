@@ -6,6 +6,7 @@
 #include "passport.h"
 #include "random.h"
 #include "security.h"
+#include "telemetry.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
@@ -40,6 +41,7 @@ static void* passport_server(void* params) {
 stage_t departure_passport_stage = {
 	.lanes = departure_passport_lanes,
 	.lane_count = STAGE_DEPARTURE_PASSPORT_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_PASSPORT,
 	.router = router_policy_least_populated_lane,
 };
 

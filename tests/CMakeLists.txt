@@ -214,6 +214,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
@@ -227,6 +228,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		LOG_BUILD_LEVEL=LOG_BUILD_LEVEL_RELEASE
@@ -245,6 +247,50 @@ add_cmock_test(
 		Threads::Threads
 )
 
+add_cmock_test(
+	NAME test_gui_protocol
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_gui_protocol.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
+	NAME test_event_log
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_telemetry
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+set(TELEMETRY_SOURCES
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
 
 set(STAGE_SOURCES
 	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
@@ -264,9 +310,11 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING
@@ -284,7 +332,9 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING
@@ -298,8 +348,13 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
 )
 
 add_cmock_test(
@@ -311,7 +366,9 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
@@ -346,7 +403,9 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING

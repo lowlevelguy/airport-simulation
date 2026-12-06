@@ -7,6 +7,7 @@
 #include "log.h"
 #include "random.h"
 #include "security.h"
+#include "telemetry.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
@@ -60,6 +61,7 @@ static void* security_server(void* params) {
 stage_t departure_security_stage = {
 	.lanes = departure_security_lanes,
 	.lane_count = STAGE_DEPARTURE_SECURITY_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_SECURITY,
 	.router = router_policy_least_populated_lane,
 };
 

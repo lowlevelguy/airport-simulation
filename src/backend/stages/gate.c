@@ -6,6 +6,7 @@
 #include "gate.h"
 #include "log.h"
 #include "random.h"
+#include "telemetry.h"
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
@@ -143,6 +144,8 @@ static void* gate_server(void* params) {
 		}
 
 		lane_serve(lane);
+		telemetry_require_ok(telemetry_passenger_removed(passenger,
+			EVENT_LOG_BOARDED), "passenger boarding");
 		LOG_INFO("passenger %u boarded flight %u",
 			(unsigned)passenger->id, (unsigned)passenger->flight->id);
 	}
@@ -228,6 +231,7 @@ static void* gate_feeder_thread(void* params) {
 stage_t gate_stage = {
 	.lanes = gate_lanes,
 	.lane_count = STAGE_GATE_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_BOARDING,
 	.router = router_policy_first_non_full_lane,
 };
 
@@ -240,6 +244,10 @@ queue_status_e gate_add(flight_t* flight, passenger_t* passenger) {
 	gate_t* gate = gate_area_for(flight);
 	pthread_mutex_lock(&gate->mutex);
 	queue_status_e status = queue_push(&gate->queue, &passenger, sizeof(passenger_t*));
+	if (status == QUEUE_STATUS_OK) {
+		telemetry_require_ok(telemetry_passenger_moved(passenger,
+			GUI_STAGE_GATE_WAITING, flight->lane_group_idx), "gate waiting-area entry");
+	}
 	pthread_mutex_unlock(&gate->mutex);
 
 	return status;

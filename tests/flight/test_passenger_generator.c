@@ -88,7 +88,8 @@ void test_init_creates_sorted_schedule_within_window(void) {
 
 	TEST_ASSERT_EQUAL_UINT8(TEST_PASSENGER_COUNT, generator.passenger_count);
 	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
-		TEST_ASSERT_EQUAL_UINT8(i, passengers[i].id);
+		TEST_ASSERT_EQUAL_UINT16((uint16_t)(3u * FLIGHT_MAX_REGISTRATIONS + i),
+			passengers[i].id);
 		TEST_ASSERT_EQUAL_PTR(&flight, passengers[i].flight);
 		TEST_ASSERT_TRUE(generator.arrival_times[i] >= opens);
 		TEST_ASSERT_TRUE(generator.arrival_times[i] < closes);
