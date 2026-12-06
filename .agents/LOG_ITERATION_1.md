@@ -5,6 +5,45 @@ Newest first.
 
 ---
 
+## 2026-12-06 — flight generator / departure scheduler (`flight_generator.[ch]`)
+
+Added `src/backend/flight_generator.[ch]` to generate a flight schedule for
+iteration 1 (`flight_generator_config_default` and `flight_generator_generate`):
+
+- **Configuration & defaults**: `flight_generator_config_t` exposes `flight_count`
+  (default 8), `min_registrations` / `max_registrations` (default 30..60, SDD-11),
+  `earliest_departure` (default `STAGE_CHECK_IN_OPENS_T_MINUS_TICKS`, so check-in
+  opens at tick `>= 0` and satisfies `passenger_generator_init`), and
+  `horizon_ticks` (default 6 simulated hours, SDD-12). Rejects `NULL` pointers,
+  zero counts/horizons, inverted or oversized registration bounds, departures
+  earlier than T-180, and `tick_t` (`uint16_t`) overflows.
+- **Exact free-tick sweep & slot assignment**: each flight is active over
+  `[T - 180 min, T - 15 min)` (`19800` ticks, SDD-04). Rather than rejection
+  sampling (which can stall when the horizon grows dense), `flight_generator_scan_free_ticks`
+  performs a single O(k) linear pass over the sorted partial schedule to compute
+  all ticks where `< 4` flights overlap, then picks uniformly from those valid ticks
+  with `random_uniform_uint()`. Once all departures are drawn and sorted ascending
+  in place inside the caller's `flights` buffer (zero stack arrays, `-Wstack-usage=1024`),
+  `flight_generator_assign_group` rotates across groups `0..3` to balance slot
+  utilisation without overlapping active windows, and calls `flight_init()`.
+- **Style & conventions**: `#pragma once`, `extern "C"` guard, `FlightGeneratorStatus_e`
+  (`CamelCase_e` per `.agents/STYLES.md` §4), `//` single-line notes, `STATIC`
+  helpers defined before use, British English Doxygen, and MISRA C:2012 subset.
+
+Added `tests/flight/test_flight_generator.c` (8 tests covering defaults, sorted
+schedule invariants, 16-round concurrency/disjoint-group stress, single-tick 4-slot
+saturation and `CAPACITY_EXCEEDED` on 5-in-1-tick and 13-in-6h with zeroed output,
+shifted horizon + single-flight boundary, fixed `N` bounds including 0 and 60,
+argument/`UINT16_MAX` overflow validation, and `passenger_generator_init` handoff)
+and registered `test_flight_generator` (mocking `clock.h`) in `tests/CMakeLists.txt`.
+Updated `docs/iteration-1/plan.md` §4 and SDD-11/SDD-12.
+
+Verification: all five presets (`debug`, `asan`, `tsan`, `valgrind`, `helgrind`)
+pass 16/16 with zero warnings, plus standalone GCC `-O2 -DNDEBUG` and Clang
+strict checks clean.
+
+---
+
 ## 2026-12-06 — passenger module and check-in generator
 
 Added `passenger.[ch]` (a real `passenger_init`) and `passenger_generator.[ch]`:

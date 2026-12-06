@@ -319,6 +319,25 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_flight_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
 	NAME test_deadlines
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c

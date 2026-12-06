@@ -1,0 +1,283 @@
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "clock.h"
+#include "log.h"
+#include "random.h"
+#include "stages/check_in.h"
+#include "stages/gate.h"
+
+#include "flight_generator.h"
+
+
+/* Macros ----------------------------------------------------------------------------------------*/
+#ifndef BUILD_TESTING
+#define STATIC					static
+#else /* defined(BUILD_TESTING) */
+#define STATIC
+#endif /* BUILD_TESTING */
+
+_Static_assert(FLIGHT_GENERATOR_DEFAULT_MIN_REGISTRATIONS
+	<= FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS,
+	"default min registrations exceeds max");
+_Static_assert(FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS <= FLIGHT_MAX_REGISTRATIONS,
+	"default max registrations exceeds flight maximum");
+
+
+/* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Validates generation configuration and destination capacity.
+ *
+ * @param config: candidate generation parameters
+ * @param capacity: caller-provided flight array capacity
+ *
+ * @return @c true if all fields and tick bounds are valid, @c false otherwise
+ */
+STATIC bool flight_generator_is_valid_config(const flight_generator_config_t* config,
+		uint8_t capacity) {
+	if (config == NULL) {
+		return false;
+	}
+
+	if ((config->flight_count == 0u) || (config->flight_count > capacity)) {
+		return false;
+	}
+
+	if ((config->min_registrations > config->max_registrations)
+			|| (config->max_registrations > FLIGHT_MAX_REGISTRATIONS)) {
+		return false;
+	}
+
+	if ((config->earliest_departure < STAGE_CHECK_IN_OPENS_T_MINUS_TICKS)
+			|| (config->horizon_ticks == 0u)) {
+		return false;
+	}
+
+	const uint32_t last_departure = (uint32_t)config->earliest_departure
+		+ (uint32_t)config->horizon_ticks - 1u;
+	if (last_departure > (uint32_t)UINT16_MAX) {
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * @brief Inserts @p departure into @p flights[0..count] keeping departure times sorted ascending.
+ *
+ * @param flights: flight array whose first @p count entries hold sorted departure times
+ * @param count: current number of scheduled departure times
+ * @param departure: new departure tick to insert
+ */
+STATIC void flight_generator_insert_departure(flight_t* flights, uint8_t count,
+		tick_t departure) {
+	uint8_t idx = count;
+
+	while ((idx > 0u) && (flights[idx - 1u].departure_time > departure)) {
+		flights[idx].departure_time = flights[idx - 1u].departure_time;
+		idx--;
+	}
+	flights[idx].departure_time = departure;
+}
+
+/**
+ * @brief Sweeps sorted departures to count valid ticks or pick the @p target_idx-th valid tick.
+ *
+ * @param flights: sorted prefix of @p count departure times
+ * @param count: number of already-scheduled flights
+ * @param earliest: inclusive lower bound of the departure horizon
+ * @param latest_end: exclusive upper bound of the departure horizon
+ * @param active_width: flight active interval duration in ticks (T-180 to T-15)
+ * @param pick: @c false to count valid ticks, @c true to resolve @p target_idx into @p out_tick
+ * @param target_idx: zero-based index into valid ticks when @p pick is @c true
+ * @param out_tick: destination for the selected tick when @p pick is @c true
+ *
+ * @return total number of valid ticks when @p pick is @c false, or @c 1 when @p pick succeeds
+ *
+ * @details Four existing flights @c j..j+3 whose departures span less than @p active_width occupy
+ * all concurrent slots over [T_{j+3} - active_width + 1, T_j + active_width), where a new flight
+ * would cause a fifth concurrent active flight. Because @p flights is sorted, these forbidden
+ * intervals appear in non-decreasing start order and are merged in a single linear pass.
+ */
+STATIC uint32_t flight_generator_scan_free_ticks(const flight_t* flights, uint8_t count,
+		uint32_t earliest, uint32_t latest_end, uint32_t active_width,
+		bool pick, uint32_t target_idx, tick_t* out_tick) {
+	uint32_t cursor = earliest;
+	uint32_t total_free = 0u;
+	uint32_t remaining = target_idx;
+
+	for (uint8_t j = 0u; (j + FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT - 1u) < count; j++) {
+		const uint8_t end_idx = (uint8_t)(j + FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT - 1u);
+		const tick_t left_dep = flights[j].departure_time;
+		const tick_t right_dep = flights[end_idx].departure_time;
+
+		if ((uint32_t)(right_dep - left_dep) >= active_width) {
+			continue;
+		}
+
+		const int32_t raw_start = (int32_t)right_dep - (int32_t)active_width + 1;
+		const int32_t raw_end = (int32_t)left_dep + (int32_t)active_width;
+		const uint32_t f_start = (raw_start > (int32_t)earliest)
+			? (uint32_t)raw_start : earliest;
+		const uint32_t f_end = (raw_end < (int32_t)latest_end)
+			? (uint32_t)raw_end : latest_end;
+
+		if (f_end <= cursor) {
+			continue;
+		}
+
+		if (f_start > cursor) {
+			const uint32_t gap = f_start - cursor;
+
+			if (pick == true) {
+				if (remaining < gap) {
+					*out_tick = (tick_t)(cursor + remaining);
+					return 1u;
+				}
+				remaining -= gap;
+			}
+			total_free += gap;
+		}
+
+		if (f_end > cursor) {
+			cursor = f_end;
+		}
+	}
+
+	if (cursor < latest_end) {
+		const uint32_t tail = latest_end - cursor;
+
+		if (pick == true) {
+			if (remaining < tail) {
+				*out_tick = (tick_t)(cursor + remaining);
+				return 1u;
+			}
+		}
+		total_free += tail;
+	}
+
+	return total_free;
+}
+
+/**
+ * @brief Draws one valid departure time uniformly from the remaining open slots in the horizon.
+ *
+ * @param flights: sorted prefix of @p count departure times
+ * @param count: number of already-scheduled flights
+ * @param earliest: inclusive lower bound of the departure horizon
+ * @param latest_end: exclusive upper bound of the departure horizon
+ * @param active_width: flight active interval duration in ticks
+ * @param out_tick: destination for the drawn departure tick
+ *
+ * @return @c true if a valid tick exists and was drawn, @c false if all horizon ticks are saturated
+ */
+STATIC bool flight_generator_draw_departure(const flight_t* flights, uint8_t count,
+		uint32_t earliest, uint32_t latest_end, uint32_t active_width, tick_t* out_tick) {
+	const uint32_t free_count = flight_generator_scan_free_ticks(flights, count,
+		earliest, latest_end, active_width, false, 0u, NULL);
+
+	if (free_count == 0u) {
+		return false;
+	}
+
+	const uint32_t pick = random_uniform_uint(free_count);
+	const uint32_t found = flight_generator_scan_free_ticks(flights, count,
+		earliest, latest_end, active_width, true, pick, out_tick);
+	assert(found == 1u);
+	(void)found;
+
+	return true;
+}
+
+/**
+ * @brief Selects a free check-in/gate lane group for a flight opening at @p active_start.
+ *
+ * @param slot_free_at: tick at which each group index becomes idle
+ * @param flight_idx: sequential flight index used to rotate starting preference across groups
+ * @param active_start: check-in opening tick of the flight being placed
+ *
+ * @return assigned lane group index in [0, @ref FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT)
+ */
+STATIC uint8_t flight_generator_assign_group(const tick_t* slot_free_at, uint8_t flight_idx,
+		uint32_t active_start) {
+	for (uint8_t offset = 0u; offset < FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT; offset++) {
+		const uint8_t group = (uint8_t)((flight_idx + offset)
+			% FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT);
+		if ((uint32_t)slot_free_at[group] <= active_start) {
+			return group;
+		}
+	}
+
+	assert(false);
+	return 0u;
+}
+
+
+/* Public functions ------------------------------------------------------------------------------*/
+void flight_generator_config_default(flight_generator_config_t* config) {
+	if (config == NULL) {
+		return;
+	}
+
+	config->flight_count = FLIGHT_GENERATOR_DEFAULT_FLIGHT_COUNT;
+	config->min_registrations = FLIGHT_GENERATOR_DEFAULT_MIN_REGISTRATIONS;
+	config->max_registrations = FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS;
+	config->earliest_departure = STAGE_CHECK_IN_OPENS_T_MINUS_TICKS;
+	config->horizon_ticks = STAGE_MINUTES_TO_TICKS(FLIGHT_GENERATOR_DEFAULT_HORIZON_MINUTES);
+}
+
+FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_t* config,
+		flight_t* flights, uint8_t capacity) {
+	if ((flights == NULL) || (flight_generator_is_valid_config(config, capacity) == false)) {
+		return FLIGHT_GENERATOR_STATUS_INVALID;
+	}
+
+	assert(STAGE_CHECK_IN_OPENS_T_MINUS_TICKS > STAGE_GATE_CLOSES_T_MINUS_TICKS);
+	const uint32_t active_width = (uint32_t)STAGE_CHECK_IN_OPENS_T_MINUS_TICKS
+		- (uint32_t)STAGE_GATE_CLOSES_T_MINUS_TICKS;
+	const uint32_t earliest = (uint32_t)config->earliest_departure;
+	const uint32_t latest_end = earliest + (uint32_t)config->horizon_ticks;
+
+	memset(flights, 0, sizeof(flight_t) * (size_t)config->flight_count);
+
+	for (uint8_t i = 0u; i < config->flight_count; i++) {
+		tick_t departure = 0u;
+
+		if (flight_generator_draw_departure(flights, i, earliest, latest_end,
+				active_width, &departure) == false) {
+			LOG_ERROR("cannot schedule %u flights within horizon [%u, %u) at most %u active",
+				(unsigned)config->flight_count, (unsigned)earliest,
+				(unsigned)latest_end, (unsigned)FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT);
+			memset(flights, 0, sizeof(flight_t) * (size_t)config->flight_count);
+			return FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED;
+		}
+		flight_generator_insert_departure(flights, i, departure);
+	}
+
+	tick_t slot_free_at[FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT] = {0};
+	const uint32_t reg_span = (uint32_t)config->max_registrations
+		- (uint32_t)config->min_registrations + 1u;
+
+	for (uint8_t i = 0u; i < config->flight_count; i++) {
+		const tick_t departure = flights[i].departure_time;
+		const uint32_t active_start = (uint32_t)departure
+			- (uint32_t)STAGE_CHECK_IN_OPENS_T_MINUS_TICKS;
+		const uint32_t active_end = (uint32_t)departure
+			- (uint32_t)STAGE_GATE_CLOSES_T_MINUS_TICKS;
+		const uint8_t group = flight_generator_assign_group(slot_free_at, i, active_start);
+		const uint8_t registrations = (uint8_t)(config->min_registrations
+			+ random_uniform_uint(reg_span));
+
+		slot_free_at[group] = (tick_t)active_end;
+		flight_init(&flights[i], i, group, registrations, departure);
+		LOG_DEBUG("flight %u scheduled: departure=%u registrations=%u group=%u",
+			(unsigned)i, (unsigned)departure, (unsigned)registrations, (unsigned)group);
+	}
+
+	LOG_INFO("generated %u flights over horizon [%u, %u)",
+		(unsigned)config->flight_count, (unsigned)earliest, (unsigned)latest_end);
+	return FLIGHT_GENERATOR_STATUS_OK;
+}
