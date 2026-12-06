@@ -363,3 +363,26 @@ add_cmock_test(
 		Threads::Threads
 		m
 )
+
+add_cmock_test(
+	NAME test_flight_runtime
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/boarding_timeline.c
+		${CMAKE_SOURCE_DIR}/src/backend/stage.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
