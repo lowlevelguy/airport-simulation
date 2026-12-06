@@ -344,3 +344,18 @@ add_cmock_test(
 	INCLUDES
 		${GUI_TEST_INCLUDES}
 )
+
+add_cmock_test(
+	NAME test_gui_app
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_app.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_app.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_anim.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_derive.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_layout.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_link.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
