@@ -92,6 +92,29 @@ void gui_app_set_view(gui_app_t* app, gui_view_e view);
 void gui_app_input(gui_app_t* app);
 
 /**
+ * @brief Acts on a click at a canvas point, against the hit boxes of the last drawn frame: a tab
+ * or a building opens its view, a card toggles its flight's highlight, a passenger or a lane pins
+ * the inspector (clicking the pinned item again, or nothing, unpins it).
+ *
+ * @param app: the state
+ * @param x: canvas x
+ * @param y: canvas y
+ *
+ * @note gui_app_input() calls it for mouse clicks; headless runs call it directly (--click).
+ */
+void gui_app_click(gui_app_t* app, int32_t x, int32_t y);
+
+/**
+ * @brief Sets the hovered item from a canvas point (or clears it).
+ *
+ * @param app: the state
+ * @param x: canvas x
+ * @param y: canvas y
+ * @param inside: false when the pointer is not over the canvas
+ */
+void gui_app_hover(gui_app_t* app, int32_t x, int32_t y, bool inside);
+
+/**
  * @brief Derives this frame from the model, after the packets of the frame were applied:
  * displayed tick, link state, clock, missed flags, flow meters and chevrons, banners, and the
  * animation frame.
