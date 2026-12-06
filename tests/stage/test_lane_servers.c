@@ -88,7 +88,7 @@ void test_all_stage_servers_forward_passengers_to_gate_area(void) {
 	router_status_e route_status = ROUTER_STATUS_OK;
 
 	/* Keep the passengers inside the check-in window (T-180 to T-60). */
-	flight_init(&flight, 1u, TEST_PASSENGER_COUNT, STAGE_MINUTES_TO_TICKS(120u));
+	flight_init(&flight, 1u, TEST_PASSENGER_COUNT, STAGE_MINUTES_TO_TICKS(120u), 1u);
 	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
 		passengers[i].id = i;
 		passengers[i].flight = &flight;

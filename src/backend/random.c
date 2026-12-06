@@ -16,24 +16,49 @@ static pthread_mutex_t random_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* Private functions -----------------------------------------------------------------------------*/
 /**
+ * @brief Advances a xorshift32 state.
+ */
+static uint32_t xorshift32_state(uint32_t* state) {
+	uint32_t value = *state;
+	value ^= value << 13;
+	value ^= value >> 17;
+	value ^= value << 5;
+	*state = value;
+	return value;
+}
+
+/**
  * @brief Generates a pseudo-random number, emulating sampling from a uniform distribution on the
  * set of integers {1, 2, ..., @c UINT32_MAX}.
  */
 static uint32_t xorshift32(void) {
 	pthread_mutex_lock(&random_mutex);
-	uint32_t new = seed;
-
-	new ^= new << 13;
-	new ^= new >> 17;
-	new ^= new << 5;
-
-	seed = new;
+	uint32_t value = xorshift32_state(&seed);
 	pthread_mutex_unlock(&random_mutex);
-	return new;
+	return value;
 }
 
 
 /* Public functions ------------------------------------------------------------------------------*/
+void random_generator_init(random_generator_t* generator, uint32_t initial_seed) {
+	assert(generator != NULL);
+
+	generator->state = (initial_seed == 0u) ? 0xDEADBEEFu : initial_seed;
+}
+
+uint32_t random_generator_bounded(random_generator_t* generator, uint32_t upper_bound) {
+	assert(generator != NULL);
+	assert(upper_bound > 0u);
+
+	const uint32_t threshold = (uint32_t)(0u - upper_bound) % upper_bound;
+	uint32_t value;
+	do {
+		value = xorshift32_state(&generator->state);
+	} while (value < threshold);
+
+	return value % upper_bound;
+}
+
 float random_exp(float mean, float cap) {
 	assert(cap > 0);
 

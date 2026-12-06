@@ -67,7 +67,7 @@ void test_flight_init_clears_gate_waiting_area(void) {
 	flight.gate_waiting_area.passengers[0] = &passenger;
 	flight.gate_waiting_area.passenger_count = 1u;
 
-	flight_init(&flight, 7u, 60u, 123u);
+	flight_init(&flight, 7u, 60u, 123u, 17u);
 
 	TEST_ASSERT_EQUAL_UINT8(7u, flight.id);
 	TEST_ASSERT_EQUAL_UINT8(60u, flight.registrations_count);
@@ -91,7 +91,7 @@ void test_gate_waiting_area_concurrent_additions(void) {
 	bool all_slots_were_filled = true;
 	bool passenger_seen[TOTAL_ADD_ATTEMPTS] = {false};
 
-	flight_init(&flight, 7u, GATE_WAITING_AREA_CAPACITY, 123u);
+	flight_init(&flight, 7u, GATE_WAITING_AREA_CAPACITY, 123u, 17u);
 	atomic_store_explicit(&successful_adds, 0u, memory_order_relaxed);
 	atomic_store_explicit(&full_adds, 0u, memory_order_relaxed);
 	atomic_store_explicit(&unexpected_add_results, 0u, memory_order_relaxed);
@@ -158,7 +158,7 @@ void test_gate_waiting_area_concurrent_additions(void) {
  * @brief Adds passengers up to capacity and reports full without overwriting.
  */
 void test_gate_waiting_area_add_reports_full_without_overwriting(void) {
-	flight_init(&flight, 7u, 60u, 123u);
+	flight_init(&flight, 7u, 60u, 123u, 17u);
 
 	for (uint8_t i = 0u; i < GATE_WAITING_AREA_CAPACITY; i++) {
 		TEST_ASSERT_EQUAL_INT(GATE_WAITING_AREA_STATUS_OK,

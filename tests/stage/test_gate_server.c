@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <pthread.h>
 #include <stdint.h>
 
@@ -67,6 +68,23 @@ float random_exp(float mean, float cap) {
 	return mean;
 }
 
+/**
+ * @brief Seeds the flight random state for this test, which does not draw from it.
+ */
+void random_generator_init(random_generator_t* generator, uint32_t seed) {
+	assert(generator != NULL);
+	generator->state = (seed == 0u) ? 0xDEADBEEFu : seed;
+}
+
+/**
+ * @brief Supplies a deterministic valid index for gate-area code linked into this test.
+ */
+uint32_t random_generator_bounded(random_generator_t* generator, uint32_t upper_bound) {
+	assert(generator != NULL);
+	assert(upper_bound > 0u);
+	return 0u;
+}
+
 
 /* Test helpers ----------------------------------------------------------------------------------*/
 /**
@@ -77,7 +95,7 @@ float random_exp(float mean, float cap) {
 static void gate_lane_setup(tick_t now) {
 	passenger_t* passenger_pointer = &passenger;
 
-	flight_init(&flight, 1u, 1u, TEST_DEPARTURE_TIME);
+	flight_init(&flight, 1u, 1u, TEST_DEPARTURE_TIME, 1u);
 	passenger.id = 1u;
 	passenger.flight = &flight;
 

@@ -4,6 +4,7 @@
 
 #include "clock.h"
 #include "gate_waiting_area.h"
+#include "random.h"
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -13,6 +14,7 @@ typedef struct {
 	uint8_t id;
 	uint8_t registrations_count;
 	tick_t departure_time;
+	random_generator_t random_generator;
 	gate_waiting_area_t gate_waiting_area;
 } flight_t;
 
@@ -25,11 +27,12 @@ typedef struct {
  * @param id: flight identifier
  * @param registrations_count: number of registered passengers
  * @param departure_time: scheduled departure time
+ * @param random_seed: seed for this flight's independent random generator
  *
  * @warning Aborts if @p flight is NULL or @p registrations_count exceeds the gate area capacity.
  */
 void flight_init(flight_t* flight, uint8_t id, uint8_t registrations_count,
-		tick_t departure_time);
+		tick_t departure_time, uint32_t random_seed);
 
 /**
  * @brief Deinitialises a flight's gate waiting area.
