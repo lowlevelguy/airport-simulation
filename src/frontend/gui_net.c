@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <time.h>
@@ -83,7 +84,15 @@ bool gui_net_open(gui_net_t* net, const char* path) {
 		return false;
 	}
 
-	(void)unlink(path);			// a stale socket file left by a front end that did not close
+	// A stale socket file left by a front end that did not close is removed, but only when it is
+	// a socket of this user: anything else at the path is someone else's, and is left alone
+	struct stat st;
+	if (lstat(path, &st) == 0) {
+		if ((S_ISSOCK(st.st_mode) == 0) || (st.st_uid != geteuid())) {
+			return false;
+		}
+		(void)unlink(path);
+	}
 
 	int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
 	if (fd < 0) {
@@ -94,7 +103,12 @@ bool gui_net_open(gui_net_t* net, const char* path) {
 	addr.sun_family = AF_UNIX;
 	(void)memcpy(addr.sun_path, path, len + 1u);
 
-	if (bind(fd, (const struct sockaddr*)&addr, (socklen_t)sizeof(addr)) != 0) {
+	// Created owner-only (0600), so only this user's processes can send to the front end. The
+	// process is single-threaded here, so changing the umask around bind() is safe.
+	mode_t old_mask = umask(0077);
+	int bound = bind(fd, (const struct sockaddr*)&addr, (socklen_t)sizeof(addr));
+	(void)umask(old_mask);
+	if (bound != 0) {
 		(void)close(fd);
 		return false;
 	}

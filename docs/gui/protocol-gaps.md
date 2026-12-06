@@ -27,3 +27,8 @@ The synthetic feed must never be mistaken for the back end, and there is no hell
 binds its own sending socket to the front end's path plus `.simfeed`; the real back end sends from
 an unbound socket. The front end reads the sender's address with `recvfrom()` and shows `SIM FEED`
 for those packets. This uses only transport metadata, so the wire format is unchanged.
+
+The socket is created owner-only (mode 0600), so only the user's own processes can send to the
+front end; the suffix only chooses the `SIM FEED` label and grants nothing. A stale file at the
+path is removed only if it is a socket owned by the same user; otherwise the front end refuses to
+start rather than delete someone else's file.

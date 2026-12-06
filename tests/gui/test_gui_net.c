@@ -113,6 +113,25 @@ static void test_open_over_a_stale_socket_file(void) {
 	TEST_ASSERT_EQUAL_INT32(1, gui_net_poll(&net, &store, &rx_link, 10));
 }
 
+static void test_open_leaves_a_file_that_is_not_a_socket_alone(void) {
+	FILE* f = fopen(path, "w");
+	TEST_ASSERT_NOT_NULL(f);
+	(void)fclose(f);
+
+	TEST_ASSERT_FALSE(gui_net_open(&net, path));
+	TEST_ASSERT_EQUAL_INT(-1, net.fd);
+	TEST_ASSERT_TRUE(file_exists(path));
+	(void)unlink(path);
+}
+
+static void test_the_socket_is_owner_only(void) {
+	TEST_ASSERT_TRUE(gui_net_open(&net, path));
+
+	struct stat st;
+	TEST_ASSERT_EQUAL_INT(0, lstat(path, &st));
+	TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)(st.st_mode & 0077u));
+}
+
 static void test_open_refuses_a_path_too_long(void) {
 	char long_path[GUI_NET_PATH_MAX + 8];
 	memset(long_path, 'a', sizeof(long_path) - 1u);
@@ -208,6 +227,8 @@ int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_open_binds_the_path_and_close_removes_it);
 	RUN_TEST(test_open_over_a_stale_socket_file);
+	RUN_TEST(test_open_leaves_a_file_that_is_not_a_socket_alone);
+	RUN_TEST(test_the_socket_is_owner_only);
 	RUN_TEST(test_open_refuses_a_path_too_long);
 	RUN_TEST(test_poll_on_an_empty_socket_returns_at_once);
 	RUN_TEST(test_poll_on_a_closed_receiver_returns_zero);
