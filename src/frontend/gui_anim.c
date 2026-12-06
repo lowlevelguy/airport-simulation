@@ -237,6 +237,10 @@ void gui_anim_init(gui_anim_t* anim) {
 void gui_anim_reset_view(gui_anim_t* anim) {
 	(void)memset(anim->rec, 0, sizeof(anim->rec));
 	(void)memset(anim->ghosts, 0, sizeof(anim->ghosts));
+	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
+		anim->track[i].prev_loc = anim->track[i].loc;
+	}
+	anim->snap_next = true;
 }
 
 void gui_anim_frame(gui_anim_t* anim, const gui_store_t* store, uint32_t dt_ms) {
@@ -262,11 +266,14 @@ void gui_anim_frame(gui_anim_t* anim, const gui_store_t* store, uint32_t dt_ms) 
 			track->used = true;
 			track->pax_id = pax->id;
 			track->prev_loc = GUI_LOC_OUTSIDE;
+			if ((pax->from_snapshot == true) || (anim->snap_next == true)) {
+				track->prev_loc = pax->location;	// not seen arriving: snaps into place
+			}
 			track->loc = pax->location;
 			track->missed = pax->missed;	// already missed when first seen: no flash
 			track->flash_ms = 0;
 		} else {
-			track->prev_loc = track->loc;
+			track->prev_loc = (anim->snap_next == true) ? pax->location : track->loc;
 			track->loc = pax->location;
 			track->flash_ms = (track->flash_ms > dt_ms) ? (track->flash_ms - dt_ms) : 0u;
 			if ((pax->missed == true) && (track->missed == false)) {
@@ -279,6 +286,7 @@ void gui_anim_frame(gui_anim_t* anim, const gui_store_t* store, uint32_t dt_ms) 
 	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
 		anim->rec[i].placed = false;
 	}
+	anim->snap_next = false;
 }
 
 void gui_anim_place(gui_anim_t* anim, const gui_store_t* store, int32_t pax_index, int32_t tx,

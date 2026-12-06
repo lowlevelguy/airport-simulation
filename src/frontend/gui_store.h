@@ -23,10 +23,15 @@
 #define GUI_SECURITY_LANES		4
 #define GUI_LANES				30		// lane records over all stages, see gui_store_lane_index()
 #define GUI_MAX_PAX				240		// 4 flights of at most 60 passengers
-#define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created, not yet assigned
+#define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created ones
+										// not assigned yet
 
 #define GUI_SLOT_UNKNOWN		8u		// tag slot of a passenger whose flight is not known
 #define GUI_LOC_UNROUTED		0xFEu	// created, not routed to a lane yet (never on the wire)
+
+// Check-in closes this many ticks before departure: gui_derive's GUI_T_CHECKIN_CLOSE (asserted
+// equal there), repeated here because gui_store.h cannot include gui_derive.h
+#define GUI_STORE_T_CHECKIN_CLOSE	(60 * (60000 / SIMULATION_MS_PER_TICK))
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -64,6 +69,8 @@ typedef struct {
 	bool joined_known;			// whether `joined` is known (false when first seen in a snapshot)
 	tick_t joined;				// tick of the packet that put it in its current lane
 	bool missed;				// sticky, written by gui_derive_update()
+	bool from_snapshot;			// first learnt from a snapshot, not from a PASSENGER_CREATED
+	bool survived_snapshot;		// unrouted, kept once by a snapshot that could not list it
 } gui_pax_t;
 
 typedef struct {
@@ -110,7 +117,16 @@ void gui_store_init(gui_store_t* store);
  * GUI_LOCATION_REMOVED, counting `boarded` or `missed_gone`). A move for an unknown passenger,
  * or to a stage or lane out of range, is ignored. A snapshot replaces the stored state: flights
  * and passengers it omits are removed; a passenger first seen in it takes its flight from its
- * check-in lane group or gate, or GUI_SLOT_UNKNOWN. Any accepted packet sets `tick`.
+ * check-in lane group (gui_store_flight_of_group() at the snapshot's tick) or gate, or
+ * GUI_SLOT_UNKNOWN. A snapshot clears every flight's assignment first (its FLIGHT_ASSIGNED
+ * elements set them again) and keeps `boarded` and `missed_gone` of the flights it lists; a new
+ * flight in a full table evicts one the snapshot has not listed (unassigned before it first).
+ * Snapshots list passengers by their lanes only, so an unrouted passenger cannot be listed: a
+ * snapshot keeps one it did not list once (`survived_snapshot`), and removes it at the next one
+ * if it is still unrouted then (a whole snapshot period without being routed means the back end
+ * has dropped it). A `seq` behind the expected one (by half the range or more) is a sender
+ * restart: the dropped counter restarts its tracking there and counts nothing. Any accepted
+ * packet sets `tick`.
  */
 gui_protocol_status_e gui_store_apply(gui_store_t* store, const uint8_t* buf, size_t len,
 	gui_header_t* out_header);
@@ -184,6 +200,23 @@ int32_t gui_store_find_flight(const gui_store_t* store, uint8_t flight_id);
  * @return its index in gui_store_t.flights, or -1
  */
 int32_t gui_store_flight_at_gate(const gui_store_t* store, uint8_t gate);
+
+/**
+ * @brief The assigned flight a check-in lane group serves at a tick.
+ *
+ * @param store: the store
+ * @param group: check-in lane group (lane / 3)
+ * @param now: the current tick
+ *
+ * @return its index in gui_store_t.flights, or -1 when no assigned flight holds the group
+ *
+ * @details Two flights may hold one group (the next one is assigned before the previous one
+ * departs). The group serves, among them, the one with the earliest departure whose check-in has
+ * not closed yet (more than GUI_STORE_T_CHECKIN_CLOSE ticks before departure); when none is
+ * still open, the one with the latest departure. Used by the store (the flight of a passenger
+ * first seen in a check-in lane) and by gui_derive (check-in server LEDs).
+ */
+int32_t gui_store_flight_of_group(const gui_store_t* store, uint8_t group, tick_t now);
 
 /**
  * @brief Writes a deterministic text summary of the store, for tests: the last tick, the dropped

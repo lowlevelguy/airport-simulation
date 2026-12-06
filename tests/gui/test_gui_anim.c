@@ -560,6 +560,51 @@ static void test_reset_view_snaps_everyone(void) {
 	TEST_ASSERT_EQUAL_UINT8(0, s.gait);
 }
 
+static void test_reset_view_snaps_a_passenger_that_moved_in_the_same_frame(void) {
+	gui_anim_sprite_t s = {0};
+
+	pax_move(0, 5, GUI_STAGE_CHECKIN, 3);
+	frame_empty(16);
+	frame_one(16, 0, 50, 100, &s);
+	TEST_ASSERT_EQUAL_INT32(50, s.x);
+
+	// A lane change (one hop) and a view switch before the next frame
+	pax_move(0, 5, GUI_STAGE_CHECKIN, 4);
+	gui_anim_reset_view(&anim);
+	frame_one(16, 0, 66, 100, &s);
+	TEST_ASSERT_EQUAL_INT32(66, s.x);
+	TEST_ASSERT_EQUAL_INT32(100, s.y);
+	TEST_ASSERT_EQUAL_UINT8(0, s.gait);
+
+	// Only that frame: the next move walks again
+	pax_move(0, 5, GUI_STAGE_CHECKIN, 5);
+	frame_one(16, 0, 82, 100, &s);
+	TEST_ASSERT_TRUE(s.x < 82);
+	TEST_ASSERT_TRUE(s.gait > 0u);
+}
+
+static void test_passenger_first_learnt_from_a_snapshot_snaps(void) {
+	gui_anim_sprite_t s = {0};
+
+	// Check-in is one hop from outside, but nobody saw it arrive
+	pax_move(0, 5, GUI_STAGE_CHECKIN, 3);
+	store.pax[0].from_snapshot = true;
+	frame_one(16, 0, 50, 100, &s);
+	TEST_ASSERT_EQUAL_INT32(50, s.x);
+	TEST_ASSERT_EQUAL_INT32(100, s.y);
+	TEST_ASSERT_EQUAL_UINT8(0, s.gait);
+
+	// Created by PASSENGER_CREATED and routed in the same frame: still walks in
+	pax_move(1, 6, GUI_STAGE_CHECKIN, 4);
+	gui_anim_frame(&anim, &store, 0);
+	place(0, 50, 100, &s);
+	place(1, 66, 100, &s);
+	gui_anim_finish(&anim, &store);
+	TEST_ASSERT_EQUAL_INT32(EX, s.x);
+	TEST_ASSERT_EQUAL_INT32(EY, s.y);
+	TEST_ASSERT_TRUE(s.gait > 0u);
+}
+
 static void test_missed_flash_lasts_600_ms(void) {
 	gui_anim_sprite_t s = {0};
 
@@ -658,6 +703,8 @@ int main(void) {
 	RUN_TEST(test_removal_from_the_head_becomes_a_ghost);
 	RUN_TEST(test_no_ghost_off_the_head_or_by_two_hops);
 	RUN_TEST(test_reset_view_snaps_everyone);
+	RUN_TEST(test_reset_view_snaps_a_passenger_that_moved_in_the_same_frame);
+	RUN_TEST(test_passenger_first_learnt_from_a_snapshot_snaps);
 	RUN_TEST(test_missed_flash_lasts_600_ms);
 	RUN_TEST(test_slot_reused_in_the_same_frame);
 	RUN_TEST(test_ghost_pool_is_bounded);
