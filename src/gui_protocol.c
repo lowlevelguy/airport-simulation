@@ -41,6 +41,8 @@ gui_protocol_status_e gui_header_decode(const uint8_t* buf, size_t len, gui_head
 	if (header->kind == GUI_PACKET_HEARTBEAT) {
 		header->count = 0;
 		header->seq = 0;
+	} else if (len - GUI_HEADER_SIZE < (size_t)header->count * GUI_ELEMENT_SIZE) {
+		return GUI_PROTOCOL_ERR_SHORT;
 	}
 
 	return GUI_PROTOCOL_OK;
@@ -59,4 +61,45 @@ void gui_seq_observe(gui_seq_tracker_t* tracker, uint16_t seq) {
 
 	tracker->started = true;
 	tracker->next = (uint16_t)(seq + 1u);
+}
+
+void gui_element_encode(uint8_t* out, const gui_element_t* element) {
+	uint16_t wide = element->passenger_id;
+	uint8_t narrow = element->flight_id;
+
+	if (element->type == GUI_ELEMENT_FLIGHT_CREATED) {
+		wide = element->departure_tick;
+	} else if (element->type == GUI_ELEMENT_PASSENGER_MOVED) {
+		narrow = element->location;
+	} else {
+		// PASSENGER_CREATED: flight_id and passenger_id
+	}
+
+	out[0] = element->type;
+	out[1] = narrow;
+	out[2] = (uint8_t)(wide & 0xFFu);
+	out[3] = (uint8_t)(wide >> 8);
+}
+
+gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* element) {
+	if (in[0] > GUI_ELEMENT_PASSENGER_MOVED) {
+		return GUI_PROTOCOL_ERR_TYPE;
+	}
+
+	uint16_t wide = (uint16_t)((uint16_t)in[2] | (uint16_t)((uint16_t)in[3] << 8));
+
+	*element = (gui_element_t){0};
+	element->type = in[0];
+	if (in[0] == GUI_ELEMENT_FLIGHT_CREATED) {
+		element->flight_id = in[1];
+		element->departure_tick = (tick_t)wide;
+	} else if (in[0] == GUI_ELEMENT_PASSENGER_MOVED) {
+		element->location = in[1];
+		element->passenger_id = wide;
+	} else {
+		element->flight_id = in[1];
+		element->passenger_id = wide;
+	}
+
+	return GUI_PROTOCOL_OK;
 }

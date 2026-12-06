@@ -7,6 +7,25 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-06 — Protocol elements
+
+Decided with the user and implemented in `src/gui_protocol.*` (`gui_element_encode/decode`).
+
+- **Three element types, 4 bytes each** (`[type][u8][u16]`): `FLIGHT_CREATED` (flight_id,
+  departure_tick), `PASSENGER_CREATED` (flight_id, passenger_id; only until routed),
+  `PASSENGER_MOVED` (location stage-low/lane-high, passenger_id; `0xFF` is removed). The header
+  decoder now also checks the datagram holds `count` elements.
+- **No removal types and no flight-state type:** removal is a move to `0xFF`; a lost removal is
+  repaired because a snapshot simply omits the passenger. Flight state is derived from the
+  departure tick and what happens at the gate.
+- **No transit location:** the walk is animated by the front end, its time subtracted from the
+  stage's service time by the back end; a move that arrives mid-walk retargets.
+- **Snapshots** come from a global state object, not from the update buffer.
+- **Open:** a passenger first seen in a snapshot has no flight, so snapshots probably have to
+  send `PASSENGER_CREATED` for every live passenger. Aircraft elements wait for the back end.
+
+---
+
 ## 2026-12-06 — Protocol header
 
 Header agreed with the user and implemented; the element format is deliberately parked.

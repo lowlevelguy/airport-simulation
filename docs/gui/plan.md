@@ -81,7 +81,7 @@ The telemetry thread sends and the front end receives, UDP-style: **no connectio
 - Strictly binary. No text formats.
 - All integers are fixed-width and little-endian, since both ends run on the same machine.
 - The contract lives in one header (`src/gui_protocol.h`) included by both sides, so a mismatch fails at compile time. It also reuses the back end's `tick_t`.
-- A packet is a **header** followed by `count` **elements**. The element format is not defined yet (it is a higher layer); the passenger-centric movement update ("passenger P is now in lane L") is the leading candidate.
+- A packet is a **header** followed by `count` **elements**. Every element is **4 bytes**, `[type u8][u8][u16]`, so the decoder checks that the datagram holds `count` elements. Aircraft elements wait for the back end to model aircraft.
 
 **Header, 8 bytes, no padding:**
 
@@ -93,7 +93,19 @@ The telemetry thread sends and the front end receives, UDP-style: **no connectio
 | 4 | u16 | `seq` | Counts updates and snapshots only, and wraps. Reserved for a heartbeat. Only used to count dropped packets |
 | 6 | u16 | `tick` | Simulation tick (`tick_t`) when the packet was built |
 
-A datagram shorter than the header, with a wrong `magic` or with an unknown `kind` is discarded, and the next one is read: there is nothing to resynchronise. A heartbeat's `count` and `seq` may hold any value and are ignored (the codec writes zero and reads zero).
+**Elements, 4 bytes each** (offset 0 `type`, offset 1 a `u8`, offsets 2..3 a `u16`):
+
+| Type | Value | `u8` | `u16` | Meaning |
+| --- | --- | --- | --- | --- |
+| `FLIGHT_CREATED` | `0` | `flight_id` | `departure_tick` | A departing flight exists and leaves at that tick. Its state (registration, boarding, closed) is derived by the front end from the tick and from what passengers do at its gate; there is no flight-state or flight-removal element |
+| `PASSENGER_CREATED` | `1` | `flight_id` | `passenger_id` | A passenger exists but has **not been routed to a lane yet** (still walking in), and belongs to that flight |
+| `PASSENGER_MOVED` | `2` | `location` | `passenger_id` | The passenger is now in that lane, appended **at its tail** (queue order is arrival order); `0xFF` means removed (boarded, missed the deadline or left) |
+
+`location` packs the stage in the low nibble and the lane in the high one. There is **no transit location**: a move is instantaneous in the model, and the front end animates the walk (the walk time is taken from the service time of the stage by the back end). `passenger_id` is run-unique.
+
+**Snapshots** are built from a global state object that the simulation modules update as they report changes, next to the update buffer; they never read the buffer. A snapshot lists every live flight, then the passengers in each lane head to tail as `PASSENGER_MOVED` elements. A passenger that is **absent** from a snapshot is removed by the front end, which is how a lost removal is repaired. *Open:* a passenger first seen in a snapshot has no flight, so the proposal is that a snapshot sends a `PASSENGER_CREATED` element for every live passenger, before its `PASSENGER_MOVED`.
+
+A datagram shorter than the header or than `count` elements, with a wrong `magic` or with an unknown `kind` or element type is discarded, and the next one is read: there is nothing to resynchronise. A heartbeat's `count` and `seq` may hold any value and are ignored (the codec writes zero and reads zero).
 
 ### 6.2 Model of communication
 
@@ -103,7 +115,7 @@ The back end pushes, and the protocol flows in that direction only: there is no 
 | --- | --- | --- |
 | State update (kind 0) | Back end to front end | One or more changes of state, applied on top of the stored state. One packet per transition (*tentative*) |
 | Snapshot (kind 1) | Back end to front end | The complete state, sent periodically (proposed: about once per second). It **replaces** the stored state and drops whatever it omits, so a lost update never leaves a ghost for long. The front end applies it without playing a transition unless the per-variable rule of the frontend plan (5.3, rule 2) says the change is a single step |
-| Aircraft and arrival events *(proposed, only with the capability bits)* | Back end to front end | Aircraft phase changes (with the planned duration when `AIRCRAFT_TIMING` is set), runway occupancy and queue changes, arriving flight states, and arrival stage entries and exits. The snapshot grows by the aircraft, runway and arrival lane records. The **capability bits** (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`; *proposed*) are a state variable carried in every snapshot, since there is no handshake to carry them |
+| Aircraft and arrival events *(not defined: waits for the back end to model them)* | Back end to front end | Aircraft phase changes (with the planned duration when `AIRCRAFT_TIMING` is set), runway occupancy and queue changes, arriving flight states, and arrival stage entries and exits. The snapshot grows by the aircraft, runway and arrival lane records. The **capability bits** (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`; *proposed*) are a state variable carried in every snapshot, since there is no handshake to carry them |
 | Heartbeat (kind 2) | Back end to front end | Liveness only, carrying the tick; `count` and `seq` are reserved and ignored. Sent on the sender thread's real-time timer (proposed: about 100 ms), and **skipped when any other packet was sent within the period** |
 
 **Failure detection.** Any packet carries the tick, so a packet of any kind shows the back end is alive. Three heartbeat periods with no packet at all mean the back end is hung (or not running). A tick that does not advance across packets means the simulation clock has stalled. Between packets the front end extrapolates time from the last tick and the simulation speed.

@@ -10,13 +10,20 @@
 /**
  * Wire format between the telemetry thread (back end) and the front end, shared by both sides so
  * that a mismatch fails at compile time. Strictly binary, fixed-width, little-endian. One packet
- * is one datagram: a header, then `count` elements (the element format is not defined yet).
+ * is one datagram: a header, then `count` elements of `GUI_ELEMENT_SIZE` bytes each.
  * There is no ACK and no retransmission; a snapshot repairs any loss.
  */
 
 /* Macros ----------------------------------------------------------------------------------------*/
 #define GUI_PROTOCOL_MAGIC		(0xA5u)		// "A5": Airport 5imulation
 #define GUI_HEADER_SIZE			(8u)
+#define GUI_ELEMENT_SIZE		(4u)
+
+// A passenger's location byte: stage in the low nibble, lane in the high one (stage 0 is the first)
+#define GUI_LOCATION(stage, lane)	((uint8_t)((((lane) & 0xFu) << 4) | ((stage) & 0xFu)))
+#define GUI_LOCATION_STAGE(loc)		((uint8_t)((loc) & 0xFu))
+#define GUI_LOCATION_LANE(loc)		((uint8_t)((loc) >> 4))
+#define GUI_LOCATION_REMOVED		(0xFFu)		// the passenger left (boarded, missed, went home)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -28,10 +35,17 @@ typedef enum {
 
 typedef enum {
 	GUI_PROTOCOL_OK,
-	GUI_PROTOCOL_ERR_SHORT,		// fewer bytes than a header
+	GUI_PROTOCOL_ERR_SHORT,		// fewer bytes than a header, or than `count` elements need
 	GUI_PROTOCOL_ERR_MAGIC,
 	GUI_PROTOCOL_ERR_KIND,
+	GUI_PROTOCOL_ERR_TYPE,		// unknown element type
 } gui_protocol_status_e;
+
+typedef enum {
+	GUI_ELEMENT_FLIGHT_CREATED = 0,
+	GUI_ELEMENT_PASSENGER_CREATED = 1,	// a passenger that has not been routed to a lane yet
+	GUI_ELEMENT_PASSENGER_MOVED = 2,	// into a lane (appended at its tail) or out (REMOVED)
+} gui_element_type_e;
 
 /**
  * Wire layout, byte offsets: 0 magic, 1 kind, 2..3 count, 4..5 seq, 6..7 tick.
@@ -43,6 +57,22 @@ typedef struct {
 	uint16_t seq;				// reserved for a heartbeat
 	tick_t tick;				// simulation tick when the packet was built
 } gui_header_t;
+
+/**
+ * Wire layout, byte offsets: 0 type, 1 `flight_id` or `location`, 2..3 `passenger_id` or
+ * `departure_tick`. Only the fields of the element's type are encoded and decoded.
+ *
+ *   FLIGHT_CREATED:    flight_id, departure_tick
+ *   PASSENGER_CREATED: flight_id, passenger_id
+ *   PASSENGER_MOVED:   location, passenger_id
+ */
+typedef struct {
+	uint8_t type;				// gui_element_type_e
+	uint8_t flight_id;
+	uint8_t location;
+	uint16_t passenger_id;		// run-unique
+	tick_t departure_tick;
+} gui_element_t;
 
 /** Counts packets lost between the sender and the receiver, from gaps in `seq`. */
 typedef struct {
@@ -70,7 +100,7 @@ void gui_header_encode(uint8_t* out, const gui_header_t* header);
  *
  * @return GUI_PROTOCOL_OK, or why the datagram must be discarded
  *
- * @note Checking that @p len matches `count` waits for the element format.
+ * @note For an update or a snapshot, @p len must hold `count` elements; extra bytes are ignored.
  */
 gui_protocol_status_e gui_header_decode(const uint8_t* buf, size_t len, gui_header_t* header);
 
@@ -88,3 +118,22 @@ void gui_seq_init(gui_seq_tracker_t* tracker);
  * @param seq: the `seq` of the packet
  */
 void gui_seq_observe(gui_seq_tracker_t* tracker, uint16_t seq);
+
+/**
+ * @brief Writes an element.
+ *
+ * @param out: GUI_ELEMENT_SIZE bytes
+ * @param element: the element
+ */
+void gui_element_encode(uint8_t* out, const gui_element_t* element);
+
+/**
+ * @brief Reads an element.
+ *
+ * @param in: GUI_ELEMENT_SIZE bytes, element `i` of a packet starts at `GUI_HEADER_SIZE +
+ *            i * GUI_ELEMENT_SIZE`
+ * @param element: filled on success
+ *
+ * @return GUI_PROTOCOL_OK, or GUI_PROTOCOL_ERR_TYPE (discard the datagram)
+ */
+gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* element);
