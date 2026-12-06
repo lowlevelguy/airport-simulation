@@ -2,12 +2,12 @@
 
 #include "unity.h"
 #include "mock_clock.h"
-#include "stage.h"
+#include "stages/stages.h"
 
 
-#define LANE_CAPACITY                   ((uint8_t)4u)
-#define TEST_LANE_COUNT                 ((uint8_t)3u)
-#define PASSENGER_ID                    ((uint8_t)42u)
+#define LANE_CAPACITY                   (4u)
+#define TEST_LANE_COUNT                 (3u)
+#define PASSENGER_ID                    (42u)
 
 
 /* Types ---------------------------------------------------------------------*/
@@ -25,13 +25,6 @@ static passenger_t passenger;
 
 
 /* STATIC functions ----------------------------------------------------------*/
-extern router_status_e router_policy_first_non_full_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-extern router_status_e router_policy_least_populated_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-extern router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
-		const passenger_t* passenger, const router_params_t* params);
-
 
 /* Helper functions ----------------------------------------------------------*/
 /**
@@ -43,10 +36,8 @@ extern router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
  * exported stages' router pointers.
  */
 static void stage_fixture_init(void) {
-        // stage_t::lane_count is const-qualified (production stages are
-        // compile-time literals), so the fixture writes it through a cast
         fixture.stage.lanes = fixture.lanes;
-        *((uint8_t*)&fixture.stage.lane_count) = TEST_LANE_COUNT;
+        fixture.stage.lane_count = TEST_LANE_COUNT;
         fixture.stage.router = NULL;
 
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
@@ -59,6 +50,7 @@ static void stage_fixture_init(void) {
         }
 
         flight.id = 1u;
+        flight.lane_group_idx = 0u;
         flight.registrations_count = 0u;
         flight.departure_time = 0u;
 

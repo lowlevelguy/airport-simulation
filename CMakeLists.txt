@@ -77,8 +77,8 @@ if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
 else ()
-	# Application target goes here once src/backend grows past the queue module, e.g.
-	#   add_executable(${PROJECT_NAME} src/backend/main.c src/backend/queue.c)
+	# Application target goes here once the backend is composable, e.g.
+	#   add_executable(${PROJECT_NAME} <backend sources>)
 	#   target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads)
 	message(STATUS "BUILD_TESTING=OFF: no application target defined yet")
 endif ()

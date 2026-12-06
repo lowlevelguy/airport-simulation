@@ -246,14 +246,24 @@ add_cmock_test(
 )
 
 
+set(STAGE_SOURCES
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/check_in.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/security.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/gate.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stages.c
+)
+
 add_cmock_test(
 	NAME test_router_policies
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
-		${CMAKE_SOURCE_DIR}/src/backend/stage.c
+		${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
-		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
@@ -269,11 +279,11 @@ add_cmock_test(
 	NAME test_lane_servers
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_lane_servers.c
-		${CMAKE_SOURCE_DIR}/src/backend/stage.c
+		${STAGE_SOURCES}
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
-		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
@@ -288,9 +298,24 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
-		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
+	NAME test_deadlines
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c
+		${STAGE_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
 	LIBS
 		Threads::Threads
+		m
 )

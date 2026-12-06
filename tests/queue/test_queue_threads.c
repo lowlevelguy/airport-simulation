@@ -197,10 +197,8 @@ static void* consumer_thread(void* arg) {
 
 /**
  * @brief Clears the bookkeeping and starts a fresh queue.
- *
- * @param round round index, mixed into the thread seeds
  */
-static void reset_state(uint32_t round) {
+static void reset_state(void) {
 	for (uint8_t producer = 0; producer < PRODUCER_COUNT; producer++) {
 		for (uint16_t seq = 0; seq < ITEMS_PER_PRODUCER; seq++) {
 			atomic_store_explicit(&seen[producer][seq], 0u, memory_order_relaxed);
@@ -218,8 +216,6 @@ static void reset_state(uint32_t round) {
 	atomic_store_explicit(&consumed, 0u, memory_order_relaxed);
 
 	queue_init(&queue, buffer, ITEM_SIZE, CAPACITY);
-
-	(void)round;
 }
 
 /**
@@ -233,7 +229,7 @@ static void run_round(uint32_t round) {
 	pthread_t consumers[CONSUMER_COUNT];
 	thread_arg_t args[PRODUCER_COUNT + CONSUMER_COUNT];
 
-	reset_state(round);
+	reset_state();
 
 	for (uint8_t i = 0; i < PRODUCER_COUNT; i++) {
 		args[i].index = i;

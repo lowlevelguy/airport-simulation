@@ -5,6 +5,326 @@ Newest first.
 
 ---
 
+## 2026-12-06 — flight/passenger trimmed to what the stage modules need
+
+Removed the bookkeeping no stage-module logic reads:
+
+- `flight_t` dropped `missed_check_in`/`missed_gate` (and its `<stdatomic.h>`); it now
+  holds only `id`, `group_index`, `registrations_count` and `departure_time`.
+- `passenger_t` dropped `passenger_status_e status`; it now holds only `id` and `flight`.
+- `passenger_abandon()` and the gate server no longer write status or counters; they
+  only log. Per-flight counts and per-passenger status are telemetry's job (SDD-03),
+  derived from the events the modules report.
+
+Tests now observe lane/area occupancy instead of the removed fields: `test_deadlines`
+asserts drained lanes, an empty gate area and, to tell "served" from "abandoned",
+whether the fake clock advanced; the security late-arrival case asserts the area stays
+empty. `test_flight` checks only the four remaining fields. `stage.h` includes
+`<stdatomic.h>` directly for its `_Atomic last_served_tick`, which `passenger.h` used
+to supply transitively.
+
+Debug/asan/tsan/valgrind/helgrind all 14/14, production compile clean. SDD-03/05/08
+updated.
+
+---
+
+## 2026-12-06 — lane capacity sized per stage, not per lane
+
+Corrected the sizing rule: it is the *stage* that must hold all concurrent
+passengers, not a single lane. The tightest stage has the fewest lanes (one per
+concurrent flight: security and the gate, 4 each), so
+`STAGE_LANE_CAPACITY = STAGE_MAX_CONCURRENT_PASSENGERS / 4 = 240 / 4 = 60`
+(one flight's registrations). `stages.h` now `_Static_assert`s that every stage's
+lane count × capacity covers `STAGE_MAX_CONCURRENT_PASSENGERS`. Dropped the old
+"one lane holds everyone" value of 240.
+
+Also fixed `SIMULATION_MS_TO_TICKS`, which had been left as
+`ceil((double)(x)) / (float)SIMULATION_MS_PER_TICK` — the mixed double/float
+division tripped `-Wdouble-promotion`. It is back to the `ceilf` float form.
+Debug/asan/tsan/valgrind/helgrind all 14/14, production compile clean.
+
+---
+
+## 2026-12-06 — gate lane routing and late arrivals
+
+- The gate now routes with `router_policy_first_non_full_lane` restricted to the
+  passenger flight's own gate lane (`router_params_t{lane_group_offset =
+  group_index, lane_group_size = 1}`), so a flight boards only at its own gate
+  slot instead of across all four lanes. `lane_forward_passenger()` takes a
+  `params` argument for this; check-in→passport and passport→security pass NULL.
+- Fixed a late-arrival hole: the security server now checks the flight's gate
+  close (T-15) before `gate_add`. A passenger who clears security after the gate
+  has closed is marked missed at the gate instead of being queued in a waiting
+  area that no feeder will drain. New test
+  `test_security_after_gate_close_marks_missed`.
+- `STAGE_LANE_CAPACITY` stays 240: passport and security lanes are still shared
+  across up to 4 flights (SDD-17 worst case); only the gate lane is now per-flight.
+
+SDD-08 and SDD-19 updated. Debug/asan/tsan/valgrind/helgrind all 14/14, production
+compile clean.
+
+---
+
+## 2026-12-06 — restore dropped comments; `//` for single-line notes
+
+Restored the author's inline comments that the split and simplification pass had
+dropped: `// Not STATIC; it is not exported to any test.` (clock.c), the two
+`// Return error if queue is full|empty` notes (queue.c), the
+`// The gate server starts once its waiting-area release path is driven by
+flights.` note (gate.c), and the Doxygen block on `lane_push()`.
+
+Converted every single-line `/* ... */` note to `//` per STYLES §7 (section
+banners keep `/* ... */`). That covered the new stage modules and tests, plus
+four pre-existing notes in queue.c/log.c/log.h that were the author's originals.
+Comments that describe removed code (e.g. the const-`lane_count` note) were left
+out on purpose. Debug/asan/tsan/valgrind/helgrind all 14/14.
+
+---
+
+## 2026-12-06 — atomic status, global RNG, lane capacity, CEIL
+
+- `passenger_t.status` is now `_Atomic passenger_status_e`, so telemetry can read it
+  while server threads write it. Server writes are unchanged (plain assignment).
+- SDD-10 dropped the per-flight generator: the plan now states the RNG is a single
+  global, thread-safe generator and accepts scheduler-dependent results.
+- Lane capacity raised from 20 to `FLIGHT_MAX_REGISTRATIONS *
+  FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT` (240, the SDD-17 worst case), so the
+  gate lane holds the early line-up instead of stalling the feeder at T-40.
+  Guarded with `_Static_assert(STAGE_LANE_CAPACITY <= 255)` and
+  `_Static_assert(FLIGHT_MAX_REGISTRATIONS <= GATE_CAPACITY)`.
+- `SIMULATION_MS_TO_TICKS` now calls `ceilf`, evaluating its argument once. SDD-03
+  trimmed to the fields actually used; telemetry consumes reported events rather
+  than reading per-passenger timings.
+
+Confirmed the router fallback question: `least_populated` and
+`least_expected_serving_time` already retry the rest of the group when the chosen
+lane's snapshot is stale (stage.c); `first_non_full` finds any free lane by
+construction. No change needed. Debug/asan/tsan/valgrind suites 14/14, helgrind
+14/14, production compile clean.
+
+---
+
+## 2026-12-06 — logging in the stage modules
+
+Wired `LOG_ERROR`/`LOG_INFO`/`LOG_DEBUG` through all six stage modules. Levels
+chosen so a default build is readable and a release build is quiet:
+
+- **ERROR** — invariant violations that already `abort()`: security with no
+  flight, or `gate_add` rejecting a full waiting area.
+- **INFO** — lifecycle (`stages_init`/`stages_deinit`), a passenger missing
+  check-in or the gate, and a passenger boarding.
+- **DEBUG** — per-passenger stage movement (check-in/passport/security/feeder,
+  and the T-180 hold), plus the feeder's shuffle count.
+
+The three stage test targets now link `src/backend/log.c`; since the tests never
+call `log_init`, the default level is `NONE` and nothing is printed. Verified with
+a throwaway program that called `log_init` and `passenger_abandon`: INFO lines
+appear with file, line, function and simulated tick. Debug/asan/tsan/valgrind
+suites 14/14, helgrind 14/14, production compile clean (default and
+`LOG_BUILD_LEVEL_RELEASE`).
+
+---
+
+## 2026-12-06 — whole-tree simplification pass
+
+Four reviewer subagents audited every module for "smallest change that fully works";
+applied the safe findings:
+
+- Deleted `src/backend/main.c` (a scratch clock benchmark, built by no target) and
+  the no-op `flight_deinit()` plus its call sites.
+- `stages`: extracted `lane_serve()` so the four identical per-lane service blocks
+  (check-in, passport, security, gate) collapse into one call; deleted
+  `gate_route_passenger()` in favour of `lane_forward_passenger(&gate_stage, ...)`;
+  `gate_abandon()` now calls `passenger_abandon(..., false)`; `lane_push()` made
+  file-local; gate test internals moved into `gate.h`'s `BUILD_TESTING` block, so
+  the hand-written `extern`s in the stage tests are gone.
+- `clock`: dropped the one-use `UNUSED` macro; `alarms` is now plain `static` and
+  the detached thread handle is a local (only `tick_count` stays test-visible).
+- `log`: dropped two redundant includes, collapsed the zero-init initializer,
+  inlined a one-use local, dropped two restating comments. `queue`: dropped two
+  restating comments. Tests: dropped a dead `round` parameter.
+
+Two latent bugs fixed (flagged: these change simulation trajectories):
+
+- `SIMULATION_MS_TO_TICKS` evaluates its argument several times, and every service
+  time passed `random_exp(...)` directly, so each draw was taken three times and
+  the ceiling compared unrelated samples. The draws are now hoisted into a local
+  (in `lane_serve` and the gate feeder); the macro carries a warning comment.
+- `random_permute_fisher_yates` picked `j % i`, which is Sattolo's algorithm
+  (cyclic permutations only); corrected to `% (i + 1)`.
+
+Removed the now-dead `random_uniform_ticks`. Debug/asan/tsan/valgrind suites 14/14,
+helgrind 10/10, production compile clean.
+
+---
+
+## 2026-12-06 — gate: generator-style feeder, in-place shuffle
+
+Replaced the precomputed boarding schedule with the model the user asked for:
+
+- `gate_shuffle()` no longer drains the waiting area through a staging array; it
+  Fisher–Yates-permutes the queue's underlying ring buffer directly (valid because
+  the feeder is the only popper and shuffles before its first pop).
+- The feeder no longer pre-draws join times. It acts as an arrival generator:
+  each step takes the §5.4 boarding rate for the current time (4N/hour before
+  T-40, 0.8N/hour after), samples an exponential inter-arrival, waits, then moves
+  the next waiting passenger into the gate lane until T-15.
+- This removes the shared `gate_staging`/`boarding_join_deadlines` statics and the
+  empty-area `sched_yield` busy-wait; `close_at` is clamped with `deadline_before`
+  so it cannot wrap.
+
+`random_uniform_ticks` is no longer used by the stage code. `test_deadlines` now
+links the real `random.c` (mutex-protected) instead of mocking `random.h`, since
+the feeder and gate server call it concurrently; added shuffle, feeder-drain and
+empty-area-termination tests. Debug/asan/tsan/valgrind suites 14/14, helgrind
+stage/flight targets 4/4. SDD-05/06/07/10 updated to match.
+
+---
+
+## 2026-12-06 — stage: split into six modules
+
+Moved the stage module into `src/backend/stages/`, headers and implementations:
+
+- `stage.[ch]` — shared lane API, `stage_t`, routing policies, T-minus phase helper.
+- `check_in.[ch]`, `passport.[ch]`, `security.[ch]`, `gate.[ch]` — each stage's
+  configuration, lanes, buffers, server and stage instance. `gate.h` owns `gate_t`
+  and the gate waiting-area API.
+- `stages.[ch]` — the umbrella header consumers include, plus lifecycle
+  orchestration (`stages_init`, `stages_start_gate_feeder`, test-only `stages_deinit`).
+
+`stages_init()` starts downstream first (gate, security, passport, check-in) so a
+server never forwards into an uninitialised stage. The old `src/backend/stage.c`
+is gone; stage tests include `stages/stages.h` and link all six modules.
+
+Verified: debug/asan/tsan/valgrind suites 14/14, helgrind stage/flight targets 4/4,
+and a standalone production-mode compile of all six modules with warnings as errors.
+
+---
+
+## 2026-12-06 — stage: fold remaining helpers into their callers
+
+Reduced the exported surface without losing behaviour:
+
+- `lanes_scope()` now holds the lane-range parsing that the three router policies
+  each repeated.
+- Check-in routing defaults to the passenger's flight group inside `router_check_in()`,
+  so `stages_check_in_params()` is gone.
+- `gate_add/take/size/shuffle` take a `flight_t*` and resolve the area themselves, so
+  `stages_gate_area()` is gone.
+- `stages_abandon_gate()` became the private `gate_abandon()`.
+- `stages_join_gate_feeder()` is gone; `stages_deinit()` joins any started feeder before
+  stopping the gate servers.
+
+`stage.h` now exports only `stages_init`, `stages_start_gate_feeder` and the
+test-only `stages_deinit`. Tests reach the private helpers through extern
+declarations, as with the router policies. Debug/asan/tsan/valgrind suites 14/14;
+helgrind stage/flight targets pass.
+
+---
+
+## 2026-12-06 — stage: minimal `gate_*` API
+
+Simplified the folded waiting area: the type is `gate_t`, capacity is `GATE_CAPACITY`,
+and there is no bespoke status enum or size accessor. `gate_add`/`gate_take` return
+`queue_status_e` directly, callers read occupancy with `QUEUE_SIZE`, and
+`gate_init/add/take/shuffle/deinit` are all `STATIC` (visible to tests only under
+`BUILD_TESTING`). Tests declare them extern, as the router tests already do.
+
+Debug/asan/tsan/valgrind suites 14/14; helgrind stage/flight targets pass.
+
+---
+
+## 2026-12-06 — stage: gate waiting area folded in
+
+`gate_waiting_area.[ch]` is gone. Its type, status enum and operations now live in
+`stage.[ch]`, next to the gate arrays that own the instances. `stage.h` no longer
+includes any gate-specific header and exposes the waiting-area API directly;
+`flight.h` was already free of it. Tests that used the standalone module moved to the
+`test_lane_servers` target (which links `stage.c`), and `test_flight` now covers only
+flight data. All `gate_waiting_area.c` entries are removed from the test CMake files.
+
+Debug/asan/tsan/valgrind suites 14/14; helgrind stage/flight targets pass.
+
+---
+
+## 2026-12-06 — data model: flights reference stages by index
+
+`flight_t` no longer embeds gate infrastructure: it keeps only id, an assigned
+`group_index`, departure data and missed counters, so `flight.h` depends on nothing but
+clock/stdint/stdatomic. Gate waiting areas, feeder threads and their start flags now live
+in `stage.c`, indexed by `group_index` (`STAGE_GATES_COUNT` entries). `stage.h` exposes
+`stages_check_in_params()` (the three check-in lanes of a flight's group),
+`stages_gate_area()`, `stages_abandon_gate_waiting_area()` and the feeder start/join.
+This mirrors how a flight is assigned check-in lanes without depending on the stage
+module. Tests were updated to reach the owned objects through these accessors, and
+`test_flight` now exercises flight data and the gate area directly.
+
+Debug/asan/tsan/valgrind suites 14/14; helgrind stage/flight targets pass.
+
+---
+
+## 2026-12-06 — gate waiting area refactor
+
+The gate waiting area is now a `queue_t` over passenger pointers, reusing the queue's
+mutex and blocking-safe operations, with explicit `add`/`take`/`size`/`shuffle`
+helpers. Replaced the single-deadline watcher with `stages_start_gate_feeder()`:
+at T-50 it shuffles the waiting queue with Fisher–Yates, draws N boarding join times
+from §5.4, and routes passengers into the gate lane at those absolute deadlines;
+leftovers are abandoned at T-15. Added `random_uniform_ticks()` for the draws.
+`test_deadlines` now proves a feeder moves one passenger and abandons the rest;
+`test_flight` was rewritten against the queue API. Full suites pass 14/14 on debug,
+asan, tsan and valgrind; helgrind stage/flight targets pass.
+
+---
+
+## 2026-12-06 — automatic gate deadline timeline
+
+`flight_start_gate_timeline()` starts the per-flight timeline thread that waits to the
+supplied T-minus deadline with the new absolute `clock_set_alarm_until()` API, then calls
+`flight_abandon_gate_waiting_area()` itself. The thread handle and threshold live on
+`flight_t`; `flight_deinit()` refuses to run while a timeline is active, and a
+`BUILD_TESTING` join helper makes tests deterministic. `test_deadlines` gained a case
+proving automatic abandonment after exactly the wait to T-15. The FSM waits for check-in
+and boarding windows also use `clock_set_alarm_until()`. `test_flight` now links
+`clock.c` for the timeline's clock calls. Full suites pass
+14/14 on debug, asan, tsan and valgrind; helgrind deadlines/flight targets pass.
+
+---
+
+## 2026-12-06 — deadlines and missed passengers implemented
+
+`flight_t` gained atomic `missed_check_in` / `missed_gate` counters, reset by
+`flight_init()`, and `passenger_t` gained a status enum. Check-in and gate servers now
+abandon passengers still queued after T-60 / T-15 by popping them without forwarding;
+passengers already in service complete and continue. `flight_abandon_gate_waiting_area()`
+marks passengers still held at the gate at T-15. Gate servers now start and stop with
+the other stages. Added `test_deadlines` (5 tests) with a fake clock and mocked
+`random_exp`. Full debug/asan/tsan/valgrind suites 14/14; helgrind stage/flight targets
+pass.
+
+---
+
+## 2026-12-06 — plan: missed-passenger semantics and speed factor
+
+Corrected the plan after clarification: "sending back" means popping a passenger from
+its lane without routing it onward — the same disappearance as after boarding; with
+static allocation the record returns to the pool. SDD-08 now says this, and the open
+item asking for a definition was removed. SDD-13 now points at
+`REALTIME_TO_SIMULATION_MULTIPLIER` in `clock.h`, and the speed factor is no longer
+listed as unconfirmed. Also acknowledged that shortest-line routing is the existing
+least-populated policy and is already the default on all four stages.
+
+---
+
+## 2026-12-06 — cleanups: warning-free debug build
+
+With the user's explicit cast in `random.c` and a non-const `stage_t::lane_count`
+(replacing the test fixture's cast), the debug build is warning-free and 13/13 tests
+pass. `SDD-18` already described `lane_count` as non-const. No `_Static_assert` was
+added, per decision.
+
+---
+
 ## 2026-12-05 — merge: gate waiting areas into the independent-server stage
 
 Resolved the merge of the remote gate-area commits with our stage refactor. Kept the
