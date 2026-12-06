@@ -43,6 +43,13 @@ float random_exp(float mean, float cap) {
 	return (exp > cap) ? cap : exp;
 }
 
+uint32_t random_uniform_uint(uint32_t upper_bound) {
+	assert(upper_bound > 0u);
+
+	// Modulo bias is negligible for the small bounds used here.
+	return xorshift32() % upper_bound;
+}
+
 void random_permute_fisher_yates(void* buffer, uint8_t element_size, uint8_t element_count) {
 	assert(buffer != NULL);
 	assert(element_size > 0);

@@ -14,6 +14,13 @@
 float random_exp(float mean, float cap);
 
 /**
+ * @brief Returns a uniform integer in [0, @p upper_bound) from the global generator.
+ *
+ * @param upper_bound exclusive upper bound; must be greater than zero
+ */
+uint32_t random_uniform_uint(uint32_t upper_bound);
+
+/**
  * @brief Permutes @p buffer in place, interpreting it as an array of @p element_count many elements
  * of @p element_size size in bytes, using the Fisher-Yates algorithm.
  *
