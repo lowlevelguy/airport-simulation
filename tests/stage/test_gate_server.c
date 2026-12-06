@@ -153,6 +153,10 @@ void test_gate_server_waits_for_open_and_uses_ten_second_mean(void) {
 	TEST_ASSERT_EQUAL_UINT8(1u, random_sample_count);
 	TEST_ASSERT_EQUAL_FLOAT(10000.0f, sampled_mean_ms);
 	TEST_ASSERT_EQUAL_FLOAT(50000.0f, sampled_cap_ms);
+	TEST_ASSERT_EQUAL_UINT8(1u,
+			atomic_load_explicit(&flight.boarded_count, memory_order_relaxed));
+	TEST_ASSERT_EQUAL_UINT8(0u,
+			atomic_load_explicit(&flight.missed_at_gate_count, memory_order_relaxed));
 	TEST_ASSERT_EQUAL_UINT16((tick_t)(arrival_tick + expected_wait + expected_service_ticks),
 			fake_tick_count);
 
@@ -172,6 +176,10 @@ void test_gate_server_skips_passenger_at_gate_close(void) {
 	TEST_ASSERT_EQUAL_UINT8(0u, alarm_count);
 	TEST_ASSERT_EQUAL_UINT8(0u, random_sample_count);
 	TEST_ASSERT_EQUAL_UINT8(0u, QUEUE_SIZE(&lane.queue));
+	TEST_ASSERT_EQUAL_UINT8(0u,
+			atomic_load_explicit(&flight.boarded_count, memory_order_relaxed));
+	TEST_ASSERT_EQUAL_UINT8(1u,
+			atomic_load_explicit(&flight.missed_at_gate_count, memory_order_relaxed));
 
 	gate_lane_teardown();
 }
@@ -194,6 +202,8 @@ void test_gate_server_rechecks_close_after_waiting_for_open(void) {
 	TEST_ASSERT_EQUAL_UINT8(1u, alarm_count);
 	TEST_ASSERT_EQUAL_UINT16(expected_wait, alarm_durations[0]);
 	TEST_ASSERT_EQUAL_UINT8(0u, random_sample_count);
+	TEST_ASSERT_EQUAL_UINT8(1u,
+			atomic_load_explicit(&flight.missed_at_gate_count, memory_order_relaxed));
 
 	gate_lane_teardown();
 }
@@ -215,6 +225,10 @@ void test_gate_server_finishes_service_started_before_gate_close(void) {
 	TEST_ASSERT_EQUAL_UINT16(expected_service_ticks, alarm_durations[0]);
 	TEST_ASSERT_EQUAL_UINT8(1u, random_sample_count);
 	TEST_ASSERT_TRUE(fake_tick_count > close_tick);
+	TEST_ASSERT_EQUAL_UINT8(1u,
+			atomic_load_explicit(&flight.boarded_count, memory_order_relaxed));
+	TEST_ASSERT_EQUAL_UINT8(0u,
+			atomic_load_explicit(&flight.missed_at_gate_count, memory_order_relaxed));
 
 	gate_lane_teardown();
 }

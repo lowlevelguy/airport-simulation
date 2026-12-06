@@ -110,9 +110,9 @@ Example for N = 48: check-in 12, 36 and 12 passengers per hour; boarding 192 and
 | SAD-02 | Passenger generation | A passenger generator, separate from the queues, creates each passenger with its flight built in and routes it to a check-in lane of that flight. Queues never generate passengers. The generation profiles of 5.4 are applied by the generator. |
 | SAD-03 | Lanes and routing | Every lane is a monitor (mutex and condition variable) holding a FIFO, served by one server thread that blocks while the lane is empty. Each stage has a router that picks the lane by the routing policy of SRS-F-10. Choosing a lane and joining it is one critical section, because passport control and security are shared by up to 4 flights. |
 | SAD-04 | Gate waiting area and boarding | The gate waiting area is a plain buffer without queue behaviour. Boarding is a single lane per flight. A passenger who has been through boarding leaves the system and is only counted. |
-| SAD-05 | Threads | One server thread per lane. The generation of passengers, the release of passengers from the gate waiting area and the application of the time constraints of 5.3 run in generator and flight-timeline threads; their number (one per flight or a single one) is to be decided. One global clock thread (SAD-06). The main thread initialises the system. |
+| SAD-05 | Threads | One server thread per lane and one boarding-timeline worker per active flight. Each timeline creates that flight's ordered join schedule and releases passengers from its gate waiting area; the flight owner closes the area at T-15 and joins the timeline before teardown. One global clock thread (SAD-06). The main thread initialises the system. |
 | SAD-06 | Global clock thread | A global clock thread provides the simulated time and synchronises the simulation. The stage module's least-expected-time router reads the tick count directly; how the remaining threads interact with the clock is not decided yet. |
-| SAD-07 | Stage module boundary | The stage module owns the lane sets and the routing service: three stage instances are exported for check-in, passport control and security, each with a replaceable router. A router may be limited to a subset of lanes so one flight's check-in passengers stay in its allocated group. Lanes themselves do not choose their arrivals. |
+| SAD-07 | Stage module boundary | The stage module owns the lane sets and the routing service: four stage instances are exported for check-in, passport control, security and gates, each with a replaceable router. A router may be limited to a subset of lanes so one flight's check-in passengers stay in its allocated group; gate routing uses the flight's assigned gate slot. Lanes themselves do not choose their arrivals. |
 
 ## 7. Software Detailed Design (SDD)
 
@@ -141,7 +141,7 @@ Example for N = 48: check-in 12, 36 and 12 passengers per hour; boarding 192 and
 ## 8. Open Items
 
 - **To confirm by the team:** the values proposed in SDD-11 to SDD-13 (N range, mock departure horizon, speed factor) and the default routing policy of SRS-F-10 (shortest line).
-- **To decide in the SAD:** the generator and flight-timeline threads (one per flight, or a single one), and how threads interact with the global clock thread.
+- **To decide in the SAD:** how generator, flight-owner and boarding-timeline threads interact with the global clock thread.
 - **To define in the SDD:**
   - How passengers who miss the check-in deadline are handled, including passengers still waiting at check-in when it closes.
   - Pool sizes. They must also cover passengers of a closed flight who are still in the shared queues after T-15, and stay within the 255-item limit of the queue module (or the module's capacity type is widened).

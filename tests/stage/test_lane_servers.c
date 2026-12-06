@@ -122,6 +122,35 @@ void test_all_stage_servers_forward_passengers_to_gate_area(void) {
 	TEST_ASSERT_TRUE(ticks_observed > 0u);
 }
 
+/**
+ * @brief Records security completions as gate-missed if the flight area is already closed.
+ */
+void test_security_completion_after_gate_close_is_counted_as_missed(void) {
+	const router_params_t check_in_group = {
+		.lane_group_offset = 0u,
+		.lane_group_size = 1u,
+	};
+	flight_init(&flight, 2u, 1u, STAGE_MINUTES_TO_TICKS(120u), 2u);
+	passengers[0].id = 0u;
+	passengers[0].flight = &flight;
+	gate_waiting_area_close(&flight.gate_waiting_area);
+	atomic_store_explicit(&alarm_count, 0u, memory_order_relaxed);
+	atomic_store_explicit(&fake_tick_count, 0u, memory_order_relaxed);
+
+	stages_init();
+	const router_status_e route_status = check_in_stage.router(&check_in_stage,
+			&passengers[0], &check_in_group);
+	stages_deinit();
+
+	const uint8_t missed_count = atomic_load_explicit(&flight.missed_at_gate_count,
+			memory_order_relaxed);
+	const uint8_t waiting_count = gate_waiting_area_size();
+	flight_deinit(&flight);
+	TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK, route_status);
+	TEST_ASSERT_EQUAL_UINT8(1u, missed_count);
+	TEST_ASSERT_EQUAL_UINT8(0u, waiting_count);
+}
+
 
 /* Unity harness ---------------------------------------------------------------------------------*/
 void setUp(void) {
@@ -134,6 +163,7 @@ int main(void) {
 	UNITY_BEGIN();
 
 	RUN_TEST(test_all_stage_servers_forward_passengers_to_gate_area);
+	RUN_TEST(test_security_completion_after_gate_close_is_counted_as_missed);
 
 	return UNITY_END();
 }

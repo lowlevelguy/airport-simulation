@@ -94,7 +94,8 @@ void stages_init(void);
  * @brief Stops the started servers, drains their queues downstream and releases stage resources.
  * Security completions are handed to each passenger's flight gate waiting area.
  *
- * @note Test-only: production has no teardown path.
+ * @note Test-only: production has no teardown path. Flight timelines must be closed and joined
+ * before this function is called.
  */
 void stages_deinit(void);
 #endif /* BUILD_TESTING */

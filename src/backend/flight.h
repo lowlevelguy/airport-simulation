@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 
 #include "clock.h"
@@ -17,6 +18,8 @@ typedef struct flight {
 	uint8_t registrations_count;
 	tick_t departure_time;
 	uint8_t gate_slot;
+	_Atomic uint8_t boarded_count;
+	_Atomic uint8_t missed_at_gate_count;
 	random_generator_t random_generator;
 	gate_waiting_area_t gate_waiting_area;
 } flight_t;
@@ -50,6 +53,16 @@ bool flight_assign_gate_slot(flight_t* flight, uint8_t gate_slot);
  * @warning The caller must ensure that no thread or queued passenger still uses the slot.
  */
 void flight_release_gate_slot(flight_t* flight);
+
+/**
+ * @brief Records a passenger who completed boarding service.
+ */
+void flight_record_boarded(flight_t* flight);
+
+/**
+ * @brief Records a passenger who missed the gate deadline.
+ */
+void flight_record_missed_at_gate(flight_t* flight);
 
 /**
  * @brief Deinitialises a flight's gate waiting area.

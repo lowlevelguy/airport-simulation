@@ -359,8 +359,13 @@ STATIC void* security_server(void* params) {
 		if (passenger->flight == NULL) {
 			abort();
 		}
-		if (gate_waiting_area_add(&passenger->flight->gate_waiting_area, passenger)
-				!= GATE_WAITING_AREA_STATUS_OK) {
+		gate_waiting_area_status_e gate_status = gate_waiting_area_add(
+				&passenger->flight->gate_waiting_area, passenger);
+		if (gate_status == GATE_WAITING_AREA_STATUS_CLOSED) {
+			flight_record_missed_at_gate(passenger->flight);
+			continue;
+		}
+		if (gate_status != GATE_WAITING_AREA_STATUS_OK) {
 			abort();
 		}
 	}
@@ -390,6 +395,7 @@ STATIC void* gate_server(void* params) {
 				break;
 			}
 			case STAGE_PHASE_AFTER_WINDOW:
+				flight_record_missed_at_gate(passenger->flight);
 				continue;
 			case STAGE_PHASE_IN_WINDOW:
 				break;
@@ -401,6 +407,7 @@ STATIC void* gate_server(void* params) {
 		remaining = (int64_t)passenger->flight->departure_time -
 			(int64_t)clock_get_tick_count();
 		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			flight_record_missed_at_gate(passenger->flight);
 			continue;
 		}
 
@@ -408,6 +415,7 @@ STATIC void* gate_server(void* params) {
 		remaining = (int64_t)passenger->flight->departure_time -
 			(int64_t)clock_get_tick_count();
 		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			flight_record_missed_at_gate(passenger->flight);
 			continue;
 		}
 
@@ -416,6 +424,7 @@ STATIC void* gate_server(void* params) {
 		(void)status;
 		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 			memory_order_relaxed);
+		flight_record_boarded(passenger->flight);
 	}
 
 	return NULL;
@@ -488,6 +497,7 @@ void stages_init(void) {
 	stage_start_servers(&check_in_stage, check_in_server);
 	stage_start_servers(&departure_passport_stage, passport_server);
 	stage_start_servers(&departure_security_stage, security_server);
+	stage_start_servers(&gate_stage, gate_server);
 }
 
 
@@ -543,6 +553,8 @@ void stages_deinit(void) {
 	stage_join_servers(&departure_passport_stage);
 	stage_request_stop(&departure_security_stage);
 	stage_join_servers(&departure_security_stage);
+	stage_request_stop(&gate_stage);
+	stage_join_servers(&gate_stage);
 
 	stage_deinit_lanes(&check_in_stage);
 	stage_deinit_lanes(&departure_passport_stage);
