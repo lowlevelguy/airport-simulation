@@ -19,6 +19,7 @@
 
 /* Constants -------------------------------------------------------------------------------------*/
 #define GUI_VIEWS_ENABLED		5		// views 6 and 7 wait for wire elements (drawn disabled)
+#define GUI_CHEVRON_PERIOD		16		// chevron phases wrap at this many pixels (one tile)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -131,3 +132,14 @@ void gui_app_update(gui_app_t* app, uint32_t real_ms, uint32_t dt_ms);
  * @param app: the state
  */
 void gui_app_draw(gui_app_t* app);
+
+/**
+ * @brief Phase of the 1 Hz flash (alert badges, red countdowns), keyed off the displayed
+ * simulation tick so that a frame depends only on the model: half a real second at the
+ * simulation speed on, half off. A frozen clock (stalled or lost link) freezes it.
+ *
+ * @param app: the state
+ *
+ * @return true in the "on" half
+ */
+bool gui_app_flash_on(const gui_app_t* app);
