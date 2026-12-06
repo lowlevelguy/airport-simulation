@@ -533,3 +533,30 @@ Aligned with [the broad GUI plan](plan.md#1-process), implementation proceeds in
 - **Downward-lane motion cue.** In a compressed arrivals lane a walking passenger shows the front frames, so the gait is the only cue and it is covered at the `11 px` pitch. If a playtest finds this unreadable, a one-pixel lean frame is the fallback.
 - **Aircraft art** is a custom sprite group (3.3 group `1`): the Kenney packs are not expected to contain a top-down airliner, which the audit gate confirms.
 - **Frame rate** target of `60 fps` is assumed, not measured.
+
+## 9. Decisions Taken While Implementing (2026-12-06)
+
+The implementation on the `gui` branch settled the open items below; the reasons are in
+[`.agents/LOG_GUI.md`](../../.agents/LOG_GUI.md) and the protocol consequences in
+[`protocol-gaps.md`](protocol-gaps.md).
+
+- **Assets:** no public pack is used. Every sprite, tile and the 5x7 font are generated in code
+  from the mock-up generator's pixel maps (`gui_draw.c`, `gui_font.c`; licence note in
+  `assets/ASSETS.md`). The audit gate of 3.1 is therefore moot.
+- **Stages on the wire:** `0` check-in, `1` passport, `2` security, `3` gate waiting area,
+  `4` boarding (lane = gate), as assumed in `gui_store.h` (gap 1).
+- **Flight states:** `SCHED`, `CHECKIN` (T-180..T-60), `GATE` (T-60..T-40, Slate pill),
+  `BOARD` (T-40..T-15), `CLOSED`. Banners at T-180, T-75, T-60, T-40, T-25 and T-15.
+- **Card counts:** `N:--` (N is not on the wire, gap 2); boarded and missed are counted by this
+  front end (gap 3). A passenger is marked missed by the deadline rule of gap 4, sticky.
+- **In service:** the head of a lane while its stage is open (gap 5).
+- **Link:** `LOST` before the first packet; `STALLED` when the tick has not changed for 300 ms;
+  `LOST` 300 ms after the last packet. The displayed tick is extrapolated at most 100 ms past
+  the last tick change while live, and freezes at the last received tick otherwise.
+- **Animation:** per-variable hop rule (animate one hop, snap beyond); walk time
+  clamp(4 ms/px, 140..250 ms); exit ghosts only from a lane head; a passenger first learnt from
+  a snapshot snaps; a view switch snaps everyone. Cosmetic cycles key off the displayed tick.
+- **Synthetic feed:** `sim_feed` sends from a socket bound to the front end's path plus
+  `.simfeed`, which the front end shows as `SIM FEED`; the same scenario runs in-process with
+  `airport_gui --scene` for deterministic golden images.
+- **Font** (4.6) is the mock-up's 5x7 bitmap font, accepted by pixel comparison with the mock-ups.
