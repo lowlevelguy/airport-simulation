@@ -84,8 +84,8 @@ uint8_t gate_size(const flight_t* flight) {
 /**
  * @brief Shuffles @p flight's waiting passengers in place.
  *
- * @note The feeder is the only popper and shuffles before its first pop, so the live
- * elements sit contiguously from index 0 of the ring buffer.
+ * @note The feeder is the only popper, but the live elements need not start at index 0 once the
+ * waiting area has served an earlier flight, so the window is permuted across the ring wrap.
  */
 STATIC void gate_shuffle(flight_t* flight) {
 	assert(flight != NULL);
@@ -94,10 +94,20 @@ STATIC void gate_shuffle(flight_t* flight) {
 	pthread_mutex_lock(&gate->mutex);
 
 	uint8_t count = QUEUE_SIZE(&gate->queue);
-	assert(gate->queue.pop_idx == 0u);
 	if (count > 1u) {
-		random_permute_fisher_yates(gate->queue.ring_buffer,
-			gate->queue.ring_alignment, count);
+		passenger_t** slots = gate->queue.ring_buffer;
+		passenger_t* staging[GATE_CAPACITY];
+		const uint8_t capacity = gate->queue.ring_capacity;
+
+		for (uint8_t i = 0u; i < count; i++) {
+			staging[i] = slots[(gate->queue.pop_idx + i) % capacity];
+		}
+
+		random_permute_fisher_yates(staging, sizeof(passenger_t*), count);
+
+		for (uint8_t i = 0u; i < count; i++) {
+			slots[(gate->queue.pop_idx + i) % capacity] = staging[i];
+		}
 	}
 
 	pthread_mutex_unlock(&gate->mutex);
@@ -226,6 +236,26 @@ static void* gate_feeder_thread(void* params) {
 	return NULL;
 }
 
+/**
+ * @brief Joins the gate feeder started for @p group, releasing the gate slot for reuse.
+ *
+ * @param group: gate slot / lane group index
+ *
+ * @return @c true if the slot is free, @c false if the join failed and the feeder may still run
+ */
+static bool gate_feeder_join_group(uint8_t group) {
+	assert(group < STAGE_GATES_COUNT);
+
+	if (gate_feeder_started[group] == false) {
+		return true;
+	}
+	if (pthread_join(gate_feeder_threads[group], NULL) != 0) {
+		return false;
+	}
+	gate_feeder_started[group] = false;
+	return true;
+}
+
 
 /* Exported variables ----------------------------------------------------------------------------*/
 stage_t gate_stage = {
@@ -264,25 +294,29 @@ void gate_stage_init(void) {
 	stage_start_servers(&gate_stage, gate_server);
 }
 
-void gate_feeder_start(flight_t* flight) {
+bool gate_feeder_start(flight_t* flight) {
 	assert(flight != NULL);
 	assert(flight->lane_group_idx < STAGE_GATES_COUNT);
 	assert(gate_feeder_started[flight->lane_group_idx] == false);
 
 	int status = pthread_create(&gate_feeder_threads[flight->lane_group_idx], NULL,
 		gate_feeder_thread, flight);
-	assert(status == 0);
 	gate_feeder_started[flight->lane_group_idx] = (status == 0);
+	return (status == 0);
+}
+
+bool gate_feeder_join(flight_t* flight) {
+	assert(flight != NULL);
+	assert(flight->lane_group_idx < STAGE_GATES_COUNT);
+
+	return gate_feeder_join_group(flight->lane_group_idx);
 }
 
 #ifdef BUILD_TESTING
 void gate_stage_deinit(void) {
 	// Feeders push into the gate lanes, so they must finish before it stops.
 	for (uint8_t i = 0u; i < STAGE_GATES_COUNT; i++) {
-		if (gate_feeder_started[i] == true) {
-			pthread_join(gate_feeder_threads[i], NULL);
-			gate_feeder_started[i] = false;
-		}
+		gate_feeder_join_group(i);
 	}
 	stage_request_stop(&gate_stage);
 	stage_join_servers(&gate_stage);

@@ -28,8 +28,19 @@ void stages_init(void);
  * into the gate lane at the boarding profile rates until T-15.
  *
  * @param flight: flight whose gate waiting area to feed
+ *
+ * @return @c true if the feeder thread was created, @c false otherwise
  */
-void stages_start_gate_feeder(flight_t* flight);
+bool stages_start_gate_feeder(flight_t* flight);
+
+/**
+ * @brief Joins @p flight's gate feeder and releases its gate slot for reuse.
+ *
+ * @param flight: flight whose gate feeder to join
+ *
+ * @return @c true if the slot is free, @c false if the join failed and the feeder may still run
+ */
+bool stages_join_gate_feeder(flight_t* flight);
 
 #ifdef BUILD_TESTING
 /**

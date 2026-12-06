@@ -5,6 +5,68 @@ Newest first.
 
 ---
 
+## 2026-12-07 — runtime coordinator (`flight_runtime.[ch]`)
+
+Added the per-flight runtime the plan deferred: `src/backend/flight_runtime.[ch]`,
+the lifecycle glue for one flight. `flight_runtime_init` creates the flight's
+passenger records and check-in arrival schedule through `passenger_generator_init`;
+`flight_runtime_start` spawns one flight-timeline thread that starts the passenger
+generator and the flight's gate feeder, joins the generator, then joins the feeder at
+gate close; `flight_runtime_join` returns the timeline's result. The runtime owns the
+passenger storage (SDD-15) and references the caller's flight; per-flight accounting
+stays with telemetry (SDD-03), so this resolves the SAD-05 thread-count question as one
+flight-timeline thread per active flight (new SDD-20).
+
+The gate feeder had no production join, so its gate slot could never be reused after a
+flight closed: added `gate_feeder_join` / `stages_join_gate_feeder` (and factored
+`gate_feeder_join_group`, now shared with `gate_stage_deinit`). Both `gate_feeder_start`
+and the new join now return whether the thread was created/joined; the timeline maps a
+failure to `THREAD_ERROR` instead of reporting success with a missing or still-running
+feeder.
+
+Added `tests/flight/test_flight_runtime.c` (init guards, ordered one-shot lifecycle,
+full run, gate-feeder create failure, lane-group reuse after join) and its target. One
+defect surfaced during testing: `flight_runtime_start` did not reject a call after
+`join`, so the timeline could be replayed; rejected on `finished` as well.
+
+Two reviewers then audited the change. Fixes applied:
+
+- **`gate_shuffle` on a reused gate slot** (`gate.c`, pre-existing, newly reachable
+  because the new join lets a group be reused): it assumed the ring's live window
+  starts at index 0 and permuted `ring_buffer[0..count)`, which asserts in debug and
+  corrupts the queue in release once the area has been popped from. It now permutes the
+  live window across the ring wrap. New `test_deadlines` case
+  `test_gate_shuffle_after_a_pop_keeps_live_passengers` (16 shuffle rounds).
+- **Gate-close boundary** (`security.c`): security added to the waiting area while
+  `remaining >= T-15` while the feeder stops at T-15, so a passenger clearing security
+  exactly at the close could be stranded (and, on reuse, drained by the next flight).
+  The check is now `remaining <= T-15`.
+- **Runtime lifetime contract** (`flight_runtime.h`): documented that `join` is not a
+  storage-quiescence barrier — the shared servers may still hold pointers into the
+  runtime's passengers and the flight, so the runtime is one-shot and its storage must
+  not be freed or reused during the run.
+- A `pthread_join` failure now finishes the runtime's lifecycle so it cannot be
+  re-joined, and the `@return` docs list every status.
+
+Removed a `CLOCK_ERROR` runtime test as written: with the fake clock the feeder thread
+can advance time past the generator's first arrival before the generator runs, so the
+generator skips its alarm and returns `OK`; the mapping is not deterministically
+reachable at runtime level (the generator's `CLOCK_ERROR` stays covered by
+`test_passenger_generator`). Runtime tests that drive the stages now use
+`TEST_PROTECT()` so a failed assertion still runs `stages_deinit()`.
+
+Debug/asan/tsan/valgrind/helgrind all 17/17 (valgrind repeated); strict module compile
+clean.
+
+Committed and rebased onto the telemetry and event-log commits that landed upstream in
+the meantime. The rebase touched `docs/iteration-1/plan.md` only: SAD-05 and SAD-06
+now keep the upstream telemetry wording and add the flight-timeline thread. The
+runtime's test target also had to link `TELEMETRY_SOURCES`, because the stages and the
+passenger generator now call into telemetry. All five presets pass 20/20 after the
+rebase.
+
+---
+
 ## 2026-12-06 — flight generator / departure scheduler (`flight_generator.[ch]`)
 
 Added `src/backend/flight_generator.[ch]` to generate a flight schedule for

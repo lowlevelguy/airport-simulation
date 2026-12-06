@@ -47,8 +47,21 @@ void gate_stage_init(void);
 
 /**
  * @brief Starts @p flight's gate feeder thread.
+ *
+ * @param flight: flight whose gate feeder to start
+ *
+ * @return @c true if the feeder thread was created, @c false otherwise
  */
-void gate_feeder_start(flight_t* flight);
+bool gate_feeder_start(flight_t* flight);
+
+/**
+ * @brief Joins @p flight's gate feeder, if one was started, releasing its gate slot for reuse.
+ *
+ * @param flight: flight whose gate feeder to join
+ *
+ * @return @c true if the slot is free, @c false if the join failed and the feeder may still run
+ */
+bool gate_feeder_join(flight_t* flight);
 
 #ifdef BUILD_TESTING
 /**

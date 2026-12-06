@@ -36,9 +36,9 @@ static void* security_server(void* params) {
 
 		int64_t remaining = (int64_t)passenger->flight->departure_time -
 			(int64_t)clock_get_tick_count();
-		if (remaining < (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
-			// The gate has closed, so no feeder is left to drain the waiting area.
-			LOG_INFO("security: passenger %u for flight %u arrived after the gate closed",
+		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			// The feeder stops at T-15, so no one is left to drain the waiting area.
+			LOG_INFO("security: passenger %u for flight %u arrived at or after the gate close",
 				(unsigned)passenger->id, (unsigned)passenger->flight->id);
 			passenger_abandon(passenger, false);
 			continue;

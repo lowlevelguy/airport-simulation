@@ -14,7 +14,7 @@
 // gate_take/gate_size/gate_abandon/gate_shuffle are declared by gate.h under BUILD_TESTING.
 
 
-#define TEST_PASSENGER_COUNT	((uint8_t)2u)
+#define TEST_PASSENGER_COUNT	((uint8_t)3u)
 
 
 /* Private variables -----------------------------------------------------------------------------*/
@@ -208,6 +208,44 @@ void test_gate_shuffle_preserves_passengers(void) {
 }
 
 /**
+ * @brief Shuffling a partly-drained waiting area keeps exactly the live passengers.
+ *
+ * The ring's live window no longer starts at index 0 once the area has been popped from, which
+ * happens when a gate slot is reused by a later flight.
+ */
+void test_gate_shuffle_after_a_pop_keeps_live_passengers(void) {
+	flight_init(&flight, 1u, 0u, TEST_PASSENGER_COUNT,
+		(tick_t)(STAGE_BOARDING_LINEUP_STARTS_T_MINUS_TICKS + 100u));
+	for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
+		init_passenger(i);
+	}
+
+	stages_init();
+	if (TEST_PROTECT()) {
+		for (uint8_t i = 0u; i < TEST_PASSENGER_COUNT; i++) {
+			TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, gate_add(&flight, &passengers[i]));
+		}
+
+		passenger_t* popped = NULL;
+		TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, gate_take(&flight, &popped));
+		TEST_ASSERT_EQUAL_PTR(&passengers[0u], popped);
+
+		// Several rounds so the random permutation reliably moves a stale slot into the live
+		// window under the old index-0 assumption.
+		for (uint8_t round = 0u; round < 16u; round++) {
+			gate_shuffle(&flight);
+
+			TEST_ASSERT_EQUAL_UINT8((uint8_t)(TEST_PASSENGER_COUNT - 1u), gate_area_size());
+			TEST_ASSERT_FALSE(gate_area_contains(&passengers[0u]));
+			for (uint8_t i = 1u; i < TEST_PASSENGER_COUNT; i++) {
+				TEST_ASSERT_TRUE(gate_area_contains(&passengers[i]));
+			}
+		}
+	}
+	stages_deinit();
+}
+
+/**
  * @brief The gate feeder moves waiting passengers into the gate lane and drains the area.
  */
 void test_gate_feeder_moves_waiting_passengers_to_gate(void) {
@@ -276,6 +314,7 @@ int main(void) {
 	RUN_TEST(test_passenger_in_service_at_gate_deadline_completes);
 	RUN_TEST(test_gate_waiting_area_abandoned_at_deadline);
 	RUN_TEST(test_gate_shuffle_preserves_passengers);
+	RUN_TEST(test_gate_shuffle_after_a_pop_keeps_live_passengers);
 	RUN_TEST(test_gate_feeder_moves_waiting_passengers_to_gate);
 	RUN_TEST(test_gate_feeder_empty_area_terminates);
 	RUN_TEST(test_security_after_gate_close_does_not_queue);
