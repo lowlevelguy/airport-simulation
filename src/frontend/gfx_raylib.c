@@ -95,3 +95,34 @@ bool gfx_save_screenshot(const char* path) {
 
 	return ok;
 }
+
+// Skeleton stubs below: replaced by the graphics module's implementation.
+void gfx_rect_alpha(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t colour, uint8_t alpha) {
+	(void)alpha;
+	gfx_rect(x, y, w, h, colour);
+}
+
+void gfx_text(int32_t x, int32_t y, const char* text, uint32_t colour) {
+	(void)x;
+	(void)y;
+	(void)text;
+	(void)colour;
+}
+
+bool gfx_key_pressed(gfx_key_e key) {
+	(void)key;
+	return false;
+}
+
+bool gfx_mouse(int32_t* x, int32_t* y) {
+	*x = -1;
+	*y = -1;
+	return false;
+}
+
+bool gfx_mouse_clicked(void) {
+	return false;
+}
+
+void gfx_toggle_fullscreen(void) {
+}

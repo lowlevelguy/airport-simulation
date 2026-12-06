@@ -17,9 +17,47 @@ FetchContent_MakeAvailable(raylib)
 add_executable(airport_gui
 	main.c
 	gfx_raylib.c
+	gui_font.c
+	gui_draw.c
+	gui_app.c
+	gui_hud.c
+	gui_views.c
+	gui_view_map.c
+	gui_view_checkin.c
+	gui_view_passport.c
+	gui_view_security.c
+	gui_view_gate.c
 	gui_layout.c
+	gui_store.c
+	gui_derive.c
+	gui_link.c
+	gui_anim.c
+	gui_net.c
+	sim/sim_scenario.c
+	${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
+target_include_directories(airport_gui PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${CMAKE_CURRENT_SOURCE_DIR}/sim
+	${CMAKE_SOURCE_DIR}/src
+	${CMAKE_SOURCE_DIR}/src/backend
 )
 target_link_libraries(airport_gui PRIVATE sim_warnings raylib m)
+
+# The synthetic feed: the protocol's sender side, playing a scripted scenario over the socket.
+# It needs no graphics library; it lives here because only the GUI build uses it.
+add_executable(sim_feed
+	sim/sim_feed.c
+	sim/sim_scenario.c
+	${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
+target_include_directories(sim_feed PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${CMAKE_CURRENT_SOURCE_DIR}/sim
+	${CMAKE_SOURCE_DIR}/src
+	${CMAKE_SOURCE_DIR}/src/backend
+)
+target_link_libraries(sim_feed PRIVATE sim_warnings)
 
 # raylib returns structs by value, and only this file calls it.
 set_source_files_properties(gfx_raylib.c PROPERTIES COMPILE_OPTIONS -Wno-aggregate-return)
