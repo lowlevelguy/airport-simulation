@@ -253,3 +253,12 @@ add_cmock_test(
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src/gui
 )
+
+add_cmock_test(
+	NAME test_gui_protocol
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_protocol.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+)

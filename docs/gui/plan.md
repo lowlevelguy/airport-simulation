@@ -74,31 +74,41 @@ Every view is a projection of one model of the whole airport (section 6). Choosi
 
 ## 6. Back-end contract
 
-The front end and the telemetry thread communicate over a UNIX domain stream socket (`SOCK_STREAM`, ordered and reliable). "Server" and "client" are avoided because the telemetry thread pushes.
+The telemetry thread sends and the front end receives, UDP-style: **no connection, no ACK, no retransmission**. The thread is always sending, the front end can start listening at any moment, and the periodic snapshot repairs whatever was lost. "Server" and "client" are avoided because the telemetry thread pushes. The transport (*proposed*: a UNIX domain **datagram** socket, so one packet is one datagram, delivered whole or not at all, with no framing to recover) is still to be confirmed; the packet format below does not depend on it.
 
 ### 6.1 Format
 
 - Strictly binary. No text formats.
-- Every message starts with a small fixed header: a magic byte, a message type and a payload length.
 - All integers are fixed-width and little-endian, since both ends run on the same machine.
-- Every structure has an explicit layout, so it never depends on compiler padding.
-- The contract lives in one header included by both sides, so a mismatch fails at compile time.
+- The contract lives in one header (`src/gui_protocol.h`) included by both sides, so a mismatch fails at compile time. It also reuses the back end's `tick_t`.
+- A packet is a **header** followed by `count` **elements**. The element format is not defined yet (it is a higher layer); the passenger-centric movement update ("passenger P is now in lane L") is the leading candidate.
+
+**Header, 8 bytes, no padding:**
+
+| Offset | Size | Field | Notes |
+| --- | --- | --- | --- |
+| 0 | u8 | `magic` | `0xA5`, for Airport 5imulation |
+| 1 | u8 | `kind` | `0` update, `1` snapshot, `2` heartbeat; anything else is discarded |
+| 2 | u16 | `count` | Elements that follow. Reserved for a heartbeat |
+| 4 | u16 | `seq` | Counts updates and snapshots only, and wraps. Reserved for a heartbeat. Only used to count dropped packets |
+| 6 | u16 | `tick` | Simulation tick (`tick_t`) when the packet was built |
+
+A datagram shorter than the header, with a wrong `magic` or with an unknown `kind` is discarded, and the next one is read: there is nothing to resynchronise. A heartbeat's `count` and `seq` may hold any value and are ignored (the codec writes zero and reads zero).
 
 ### 6.2 Model of communication
 
-The back end pushes. The front end is silent after a hello message that carries the protocol version. There are no subscriptions: the front end tracks the whole airport whichever view is open, and the cost is small (at most 240 passengers plus lanes and flights).
+The back end pushes, and the protocol flows in that direction only: there is no hello and no version handshake (the front end and the back end are built together). There are no subscriptions: the front end tracks the whole airport whichever view is open, and the cost is small (at most 240 passengers plus lanes and flights).
 
 | Message | Direction | Purpose |
 | --- | --- | --- |
-| Hello | Front end to back end | Protocol version handshake. The reply carries the **capability bits** (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`; *proposed*): the front end draws only what the back end can report, so no feature is ever invented |
-| State change | Back end to front end | One event per state change, with a sequence number and the tick |
-| Full state | Back end to front end | The complete state, sent on connect, after an overflow, and periodically (proposed: about once per second). The front end replaces its model with it |
-| Aircraft and arrival events *(proposed, only with the capability bits)* | Back end to front end | Aircraft phase changes (with the planned duration when `AIRCRAFT_TIMING` is set), runway occupancy and queue changes, arriving flight states, and arrival stage entries and exits. The full state grows by the aircraft, runway and arrival lane records |
-| Heartbeat | Back end to front end | Sent by the sender thread on its own real-time timer (proposed: about 100 ms), carrying the current tick |
+| State update (kind 0) | Back end to front end | One or more changes of state, applied on top of the stored state. One packet per transition (*tentative*) |
+| Snapshot (kind 1) | Back end to front end | The complete state, sent periodically (proposed: about once per second). It **replaces** the stored state and drops whatever it omits, so a lost update never leaves a ghost for long. The front end applies it without playing a transition unless the per-variable rule of the frontend plan (5.3, rule 2) says the change is a single step |
+| Aircraft and arrival events *(proposed, only with the capability bits)* | Back end to front end | Aircraft phase changes (with the planned duration when `AIRCRAFT_TIMING` is set), runway occupancy and queue changes, arriving flight states, and arrival stage entries and exits. The snapshot grows by the aircraft, runway and arrival lane records. The **capability bits** (`AIRCRAFT`, `AIRCRAFT_TIMING`, `ARRIVALS`; *proposed*) are a state variable carried in every snapshot, since there is no handshake to carry them |
+| Heartbeat (kind 2) | Back end to front end | Liveness only, carrying the tick; `count` and `seq` are reserved and ignored. Sent on the sender thread's real-time timer (proposed: about 100 ms), and **skipped when any other packet was sent within the period** |
 
-**Failure detection.** A closed socket is detected immediately. Three missed heartbeats mean the back end is hung. Heartbeats with a tick that does not advance mean the simulation clock has stalled. Between heartbeats the front end extrapolates time from the last tick and the simulation speed.
+**Failure detection.** Any packet carries the tick, so a packet of any kind shows the back end is alive. Three heartbeat periods with no packet at all mean the back end is hung (or not running). A tick that does not advance across packets means the simulation clock has stalled. Between packets the front end extrapolates time from the last tick and the simulation speed.
 
-**Back-end side.** The simulation threads push events into an overwriting ring buffer without blocking, so the timing of the simulation never depends on the front end. One sender thread drains the ring onto the socket. If the front end stalls and the ring fills, the oldest entries are overwritten. The front end detects the gap from the sequence numbers, and waits for the next full state before trusting its model again. The periodic full state also corrects any drift.
+**Back-end side.** The simulation threads push updates into an overwriting ring buffer without blocking, so the timing of the simulation never depends on the front end. One sender thread drains the ring onto the socket. If the front end stalls and the ring fills, the oldest entries are overwritten. The front end only *counts* the gap (from `seq`, a statistic); it does not change how it behaves. The next snapshot replaces the stored state and corrects any loss or drift.
 
 Control messages (pause, speed change) are not part of the first version. The protocol can carry them later in the front-end-to-back-end direction.
 

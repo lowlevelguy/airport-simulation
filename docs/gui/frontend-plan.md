@@ -388,7 +388,7 @@ The "Honest" pillar is made checkable by classifying everything drawn.
 | Class | Rule | Examples |
 | --- | --- | --- |
 | **State** | Comes from the model only, and is correct on every frame | Queue membership and order, in-service passenger, counters, LEDs, flight states, missed flag, countdowns |
-| **Derived transient** | A cosmetic transform of a reported event, lasting at most `300 ms`, never changing a count | Slot easing, entry walk, exit ghost, missed flash |
+| **Derived transient** | A cosmetic transform of a reported change, lasting at most `300 ms`, never changing a count | Slot easing, entry walk, exit ghost, missed flash |
 | **Interpolated state** | A position that is a pure function of reported values: the phase, the tick at which it started, its planned duration and the extrapolated tick. It is **clamped at the end of its phase**, so it never runs ahead of the back end, and it never changes a count | An aircraft moving along its taxi route or the runway (5.3, rule 12) |
 | **Scenery** | Static, or driven only by reported clock and flight fields, and never encoding state | Aircraft sprites **when no aircraft is reported** (the capability is missing), benches, seated or standing posture, apron, floors, idle sway |
 
@@ -399,7 +399,7 @@ A visual that fits none of the three is not drawn.
 At `80x`, check-in takes `3.75 s` of real time, passport `2.25 s`, security `0.25 s` and boarding `0.125 s` (`8` passengers per second per gate, up to `32` per second across the four gates). One `60 fps` frame is `16.7 ms`, which is `1.33` simulated seconds.
 
 1. **Logical state is authoritative every frame**, taken straight from the model.
-2. **Slot easing (`140 ms`, ease-out)** when a passenger moves up the queue, long enough for two gait frames (rule 11). Snap if the position changes by more than `3` slots or after a full-state resync.
+2. **Slot easing (`140 ms`, ease-out)** when a passenger moves up the queue, long enough for two gait frames (rule 11). **Animate only single steps:** for every state variable that animates, the front end compares the value last drawn with the current one, and animates only if the change is at most that variable's *maximum animated step* (default `1`); a larger change snaps. Sizes: a passenger's location is the number of hops in the stage graph (outside is the stage before the first and after the last, a send-back counts as `1`, a skipped stage as `2`); a queue position is the change of the derived position; a flight state is the steps along its sequence; counters do not animate. The comparison is per passenger and per variable, between frames, not per packet, so a snapshot that joins a run in progress snaps everyone (a jump of several hops), a passenger arriving at the door still walks in (outside to check-in is one hop), and a frame stall or a lost packet snaps instead of replaying stale motion. The step table lives in the front end's animation module, not in the protocol.
 3. **Entry walk (`<= 250 ms`)** from the lane entrance to the tail slot (4.5).
 4. **Exit ghosts (`180 ms`)**: a passenger who leaves a lane after service walks up `16 px` (one tile, back-facing, with the gait) with a green check while fading, without holding the logical slot. At the peak rate (`48` ghosts per second across boarding and security) about `9` are alive at once, so `MAX_GHOSTS = 128` is ample.
 5. **Flow chevrons** on the concourses (4.3), driven by measured throughput.

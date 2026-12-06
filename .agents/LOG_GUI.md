@@ -7,6 +7,32 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-06 — Protocol header
+
+Header agreed with the user and implemented; the element format is deliberately parked.
+
+- **Header (8 bytes, no padding):** `magic` u8 `0xA5`, `kind` u8 (0 update, 1 snapshot, 2
+  heartbeat), `count` u16, `seq` u16, `tick` u16 (`tick_t`, as the back end). Little-endian.
+  `src/gui_protocol.h/.c` with `test_gui_protocol` (12 tests: byte layout, round trips, bad
+  magic, bad kind, short datagram, heartbeat reserved fields, sequence gaps and wrap-around).
+- **Dropped on the user's argument:** the version byte (a second magic in effect), the
+  "distrust after a gap" idea (snapshots replace everything anyway, so a gap is only a counter),
+  the hello and any front-end-to-back-end traffic, and the immediate snapshot after a gap.
+- **Heartbeat is a third kind** with `count` and `seq` reserved, and is skipped when another
+  packet was sent within the period. Any packet carries the tick, so it also shows liveness.
+- **`kind` snapshot stays**, for clearing (replace the stored state, drop what it omits); whether
+  to animate is a separate, per-variable rule (animate only single steps, otherwise snap),
+  which replaces the old "snap beyond 3 slots or after a resync" rule 2 of the frontend plan.
+- **The u16 tick** follows from `tick_t` in `clock.h`; at 80x it wraps after about 6.8 minutes of
+  real time, so receivers must compare ticks modulo 2^16. `seq` is u16 for the same size reason.
+- **Transport:** UDP-like (no connection, ACK or retransmission) is decided; the concrete socket
+  (UNIX datagram proposed) is still open. The plan says so.
+- **Parked:** the element format; passenger-centric movement is the leading candidate (a slot
+  index was called fragile by the user, so run-unique IDs are likely the key); one packet per
+  transition is tentative; where the telemetry state lives.
+
+---
+
 ## 2026-12-05 — GUI scaffolding
 
 First code on the `gui` branch. Kept deliberately small.
