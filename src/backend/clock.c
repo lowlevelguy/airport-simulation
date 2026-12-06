@@ -118,6 +118,16 @@ clock_status_e clock_set_alarm(tick_t duration) {
 	return CLOCK_STATUS_ALARMS_FULL;
 }
 
+clock_status_e clock_set_alarm_until(tick_t deadline) {
+	tick_t now = clock_get_tick_count();
+
+	if (deadline <= now) {
+		return CLOCK_STATUS_OK;
+	}
+
+	return clock_set_alarm((tick_t)(deadline - now));
+}
+
 tick_t clock_get_tick_count(void) {
 	return atomic_load_explicit(&tick_count, memory_order_relaxed);
 }

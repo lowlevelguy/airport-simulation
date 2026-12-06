@@ -35,6 +35,13 @@ void clock_init(void);
 clock_status_e clock_set_alarm(tick_t duration);
 
 /**
+ * @brief Blocks until the absolute tick count reaches @p deadline.
+ *
+ * @param deadline: absolute tick at which to wake; returns immediately if it has passed
+ */
+clock_status_e clock_set_alarm_until(tick_t deadline);
+
+/**
  * @brief Returns the current tick count, asynchronously.
  */
 tick_t clock_get_tick_count(void);
