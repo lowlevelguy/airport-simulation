@@ -303,6 +303,22 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_passenger_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
 	NAME test_deadlines
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c

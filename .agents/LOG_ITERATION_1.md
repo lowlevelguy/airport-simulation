@@ -5,6 +5,49 @@ Newest first.
 
 ---
 
+## 2026-12-06 — passenger module and check-in generator
+
+Added `passenger.[ch]` (a real `passenger_init`) and `passenger_generator.[ch]`:
+the generator creates a flight's N passenger records, draws their check-in arrival
+times from the §5.4 profile (12.5% T-180→T-150, 75% T-150→T-90, 12.5% T-90→T-60)
+via a new global `random_bounded()`, sorts the schedule, then runs a worker that
+routes each passenger into the flight's own check-in lane group at its arrival time
+and counts those it cannot route before T-60 as unrouted. It relies on the existing
+`router_check_in` default (`params == NULL` → the flight's lane group) and the global
+RNG, so no stage module changed and no runtime coordinator was added. `flight.[ch]`
+needed no change.
+
+New `test_passenger_generator`, and a `test_passenger_generator` target in the CMake
+file. Debug/asan/tsan/valgrind/helgrind all 15/15; the modules compile clean under the
+strict warning set. Plan §4 (new `passenger`/`passenger_generator` rows, stage path),
+SAD-02 and SDD-06 updated.
+
+Two reviewers then audited the change. Fixes applied: renamed `missed_count` to
+`unrouted_count` (the generator counts never-routed passengers, not the SDD-08
+missed-at-check-in metric, which the stage/telemetry own); replaced the 1-tick
+busy-poll with a 10 s backoff clamped to close; a failed `init` now leaves a defined
+state (`flight == NULL`) and `start` rejects uninitialised/misused calls; added a
+one-shot `finished` flag so `join`→`start` cannot replay; documented the single-owner,
+join-before-teardown and initialised-stage contracts and the partial counts on a
+non-OK result; added `#include <stdbool.h>` and completed the `@return` docs. New
+tests: clock-error, invalid departure and registration count, failed-init state, and
+one-shot lifecycle (7 tests total). Not fixed here: the pre-existing `clock_set_alarm`
+condition-variable predicate defect in `clock.c`, and no integration test running the
+generator against the real check-in stage and clock.
+
+---
+
+## 2026-12-06 — merge origin/iteration-1 (our stage work wins)
+
+Merged the remote `iteration-1` (seven commits by EladabYoussef) and resolved in favour
+of our six-module stage split: kept `src/backend/main.c` from the remote, deferred the
+remote per-flight runtime stack (`flight_runtime`, `passenger_generator`,
+`boarding_timeline` and their tests) and its SDD-03, and took our side everywhere else.
+The merged tree is our branch plus `main.c`. Committed as the merge `bc88908` and pushed
+to `origin/iteration-1`.
+
+---
+
 ## 2026-12-06 — flight/passenger trimmed to what the stage modules need
 
 Removed the bookkeeping no stage-module logic reads:
