@@ -69,27 +69,27 @@ void flight_release_gate_slot(flight_t* flight) {
 void flight_record_boarded(flight_t* flight) {
 	assert(flight != NULL);
 
-	(void)atomic_fetch_add_explicit(&flight->boarded_count, 1u, memory_order_relaxed);
+	(void)atomic_fetch_add_explicit(&flight->boarded_count, 1u, memory_order_release);
 }
 
 void flight_record_checked_in(flight_t* flight) {
 	assert(flight != NULL);
 
-	(void)atomic_fetch_add_explicit(&flight->checked_in_count, 1u, memory_order_relaxed);
+	(void)atomic_fetch_add_explicit(&flight->checked_in_count, 1u, memory_order_release);
 }
 
 void flight_record_missed_at_check_in(flight_t* flight) {
 	assert(flight != NULL);
 
 	(void)atomic_fetch_add_explicit(&flight->missed_at_check_in_count, 1u,
-			memory_order_relaxed);
+			memory_order_release);
 }
 
 void flight_record_missed_at_gate(flight_t* flight) {
 	assert(flight != NULL);
 
 	(void)atomic_fetch_add_explicit(&flight->missed_at_gate_count, 1u,
-			memory_order_relaxed);
+			memory_order_release);
 }
 
 void flight_deinit(flight_t* flight) {

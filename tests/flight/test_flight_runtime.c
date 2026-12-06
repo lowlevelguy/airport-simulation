@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 
 #include "unity.h"
@@ -15,7 +16,7 @@
 
 /* Private variables -----------------------------------------------------------------------------*/
 static flight_runtime_t runtimes[TEST_FLIGHT_COUNT];
-static tick_t fake_tick_count;
+static _Atomic tick_t fake_tick_count;
 static uint8_t pthread_create_call_count;
 static uint8_t fail_pthread_create_on_call;
 
@@ -25,7 +26,7 @@ static uint8_t fail_pthread_create_on_call;
  * @brief Advances the fake clock immediately.
  */
 clock_status_e clock_set_alarm(tick_t duration) {
-	fake_tick_count = (tick_t)(fake_tick_count + duration);
+	(void)atomic_fetch_add_explicit(&fake_tick_count, duration, memory_order_relaxed);
 	return CLOCK_STATUS_OK;
 }
 
@@ -33,7 +34,7 @@ clock_status_e clock_set_alarm(tick_t duration) {
  * @brief Returns the fake clock tick count.
  */
 tick_t clock_get_tick_count(void) {
-	return fake_tick_count;
+	return atomic_load_explicit(&fake_tick_count, memory_order_relaxed);
 }
 
 /**
@@ -129,7 +130,7 @@ void test_runtime_releases_slot_after_schedule_initialization_failure(void) {
 }
 
 /**
- * @brief Starts both workers and requires them to be joined before runtime deinitialization.
+ * @brief Starts and finishes both workers before runtime deinitialization.
  */
 void test_runtime_starts_workers_once_and_deinitializes_after_join(void) {
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
@@ -141,13 +142,49 @@ void test_runtime_starts_workers_once_and_deinitializes_after_join(void) {
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID, flight_runtime_start(&runtimes[0]));
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID,
 			flight_runtime_deinit(&runtimes[0]));
-	TEST_ASSERT_EQUAL_INT(PASSENGER_GENERATOR_STATUS_OK,
-			passenger_generator_join(&runtimes[0].passenger_generator));
-	TEST_ASSERT_EQUAL_INT(BOARDING_TIMELINE_STATUS_OK,
-			boarding_timeline_join(&runtimes[0].boarding_timeline));
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_finish(&runtimes[0]));
+	TEST_ASSERT_TRUE(runtimes[0].finished);
+	TEST_ASSERT_TRUE(runtimes[0].flight.gate_waiting_area.closed);
+	TEST_ASSERT_EQUAL_UINT16(TEST_DEPARTURE_TIME - STAGE_GATE_CLOSES_T_MINUS_TICKS,
+			atomic_load_explicit(&fake_tick_count, memory_order_relaxed));
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
 			flight_runtime_deinit(&runtimes[0]));
 
+	stages_deinit();
+}
+
+/**
+ * @brief Runs one passenger through the runtime and waits for final flight accounting.
+ */
+void test_runtime_finishes_after_registered_passenger_is_accounted(void) {
+	const uint8_t registration_count = 1u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
+			flight_runtime_init(&runtimes[0], 1u, registration_count,
+					TEST_DEPARTURE_TIME, 42u, 0u));
+	atomic_store_explicit(&fake_tick_count,
+			(tick_t)(TEST_DEPARTURE_TIME - STAGE_CHECK_IN_OPENS_T_MINUS_TICKS),
+			memory_order_relaxed);
+	stages_init();
+	pthread_create_call_count = 0u;
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_start(&runtimes[0]));
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_finish(&runtimes[0]));
+
+	const uint16_t check_in_resolved = (uint16_t)atomic_load_explicit(
+			&runtimes[0].flight.checked_in_count, memory_order_relaxed)
+		+ (uint16_t)atomic_load_explicit(&runtimes[0].flight.missed_at_check_in_count,
+				memory_order_relaxed);
+	const uint16_t gate_resolved = (uint16_t)atomic_load_explicit(
+			&runtimes[0].flight.boarded_count, memory_order_relaxed)
+		+ (uint16_t)atomic_load_explicit(&runtimes[0].flight.missed_at_gate_count,
+				memory_order_relaxed);
+	const uint8_t checked_in_count = atomic_load_explicit(
+			&runtimes[0].flight.checked_in_count, memory_order_relaxed);
+
+	TEST_ASSERT_EQUAL_UINT16(registration_count, check_in_resolved);
+	TEST_ASSERT_EQUAL_UINT16(checked_in_count, gate_resolved);
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
+			flight_runtime_deinit(&runtimes[0]));
 	stages_deinit();
 }
 
@@ -197,7 +234,7 @@ void test_runtime_rolls_back_timeline_when_generator_start_fails(void) {
 
 /* Unity harness ---------------------------------------------------------------------------------*/
 void setUp(void) {
-	fake_tick_count = 0u;
+	atomic_store_explicit(&fake_tick_count, 0u, memory_order_relaxed);
 	pthread_create_call_count = 0u;
 	fail_pthread_create_on_call = 0u;
 }
@@ -213,6 +250,7 @@ int main(void) {
 	RUN_TEST(test_runtime_rejects_invalid_flight_parameters);
 	RUN_TEST(test_runtime_releases_slot_after_schedule_initialization_failure);
 	RUN_TEST(test_runtime_starts_workers_once_and_deinitializes_after_join);
+	RUN_TEST(test_runtime_finishes_after_registered_passenger_is_accounted);
 	RUN_TEST(test_runtime_reports_timeline_start_failure);
 	RUN_TEST(test_runtime_rolls_back_timeline_when_generator_start_fails);
 
