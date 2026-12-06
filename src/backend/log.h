@@ -1,7 +1,6 @@
 #pragma once
 
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
@@ -104,13 +103,13 @@ LogStatus_e log_write(LogLevel_e level, const char* file, const char* func, uint
 
 
 /* Convenience macros ----------------------------------------------------------------------------*/
-/* Each macro takes only (fmt, ...): file, function and line come from the call site. */
+// Each macro takes only (fmt, ...): file, function and line come from the call site.
 #define LOG_EMIT(level, ...) \
 	do { \
 		(void)log_write((level), __FILE__, __func__, (uint32_t)__LINE__, __VA_ARGS__); \
 	} while (false)
 
-/* Keeps printf format checking in stripped builds without evaluating the arguments. */
+// Keeps printf format checking in stripped builds without evaluating the arguments.
 #define LOG_STRIP(level, ...) \
 	do { \
 		if (false) { \

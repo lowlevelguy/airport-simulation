@@ -32,7 +32,7 @@ queue_status_e queue_push(queue_t* q, const void* item, uint8_t item_size) {
 	assert(item_size == q->ring_alignment);
 
 	pthread_mutex_lock(&q->mutex);
-	
+
 	// Return error if queue is full
 	if (q->size >= q->ring_capacity) {
 		pthread_mutex_unlock(&q->mutex);
@@ -61,7 +61,7 @@ queue_status_e queue_push_overwrite(queue_t* q, const void* item, uint8_t item_s
 	if (q->size < q->ring_capacity) {
 		q->size++;
 	} else {
-		/* Full: the overwritten slot held the oldest item, so drop it. */
+		// Full: the overwritten slot held the oldest item, so drop it.
 		q->pop_idx = U8((q->pop_idx + 1) % q->ring_capacity);
 	}
 

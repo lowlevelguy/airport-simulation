@@ -40,11 +40,7 @@ float random_exp(float mean, float cap) {
 	float uniform = (float)(xorshift32() - 1) / (float)UINT32_MAX;
 	float exp = -mean * logf(1.0f - uniform);
 
-	if (exp > cap) {
-		return cap;
-	} else {
-		return exp;
-	}
+	return (exp > cap) ? cap : exp;
 }
 
 void random_permute_fisher_yates(void* buffer, uint8_t element_size, uint8_t element_count) {
@@ -54,7 +50,7 @@ void random_permute_fisher_yates(void* buffer, uint8_t element_size, uint8_t ele
 
 	uint8_t tmp[UINT8_MAX];
 	for (uint8_t i = element_count-1; i >= 1; i--) {
-		uint8_t j = xorshift32() % i;
+		uint8_t j = (uint8_t)(xorshift32() % (uint32_t)(i + 1u));
 
 		// Permute buffer[i] and buffer[j]
 		memcpy(tmp, U8_PTR(buffer) + i * element_size, element_size);
