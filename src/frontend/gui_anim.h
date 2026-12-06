@@ -21,7 +21,9 @@
  * one hop (gui_anim_hops()) and, within the same location, its queue position by at most one,
  * measured from what it is walking toward (so a move mid-walk retargets from where it is drawn);
  * a bigger change snaps. A passenger new to the view walks in from the view's entrance when its
- * location changed by one hop this frame, and snaps otherwise (a view switch snaps everyone).
+ * location changed by one hop this frame, and snaps otherwise (a view switch snaps everyone, even
+ * one that moved in the same frame). A passenger first learnt from a snapshot (rather than from
+ * a PASSENGER_CREATED) was not seen arriving: it snaps into place on its first frame.
  * A passenger that leaves the view from the head of its lane by one hop becomes an exit ghost.
  */
 
@@ -61,7 +63,8 @@ typedef struct {
 typedef struct {
 	bool used;
 	uint16_t pax_id;
-	uint8_t prev_loc;			// location at the previous frame, GUI_LOC_OUTSIDE if new
+	uint8_t prev_loc;			// location at the previous frame: GUI_LOC_OUTSIDE if new, or
+								// `loc` when it is to snap (snapshot-learnt, view switch)
 	uint8_t loc;				// location this frame
 	bool missed;
 	uint32_t flash_ms;			// remaining red flash
@@ -94,6 +97,7 @@ typedef struct {
 	gui_anim_rec_t rec[GUI_MAX_PAX];
 	gui_ghost_t ghosts[GUI_MAX_GHOSTS];
 	uint32_t dt_ms;				// of the current frame
+	bool snap_next;				// the view was reset: the next frame counts no one as moved
 } gui_anim_t;
 
 
@@ -131,6 +135,10 @@ void gui_anim_init(gui_anim_t* anim);
  * view switch.
  *
  * @param anim: the animation state
+ *
+ * @details Every tracked passenger counts as not having moved, both now and in the next
+ * gui_anim_frame() (which would otherwise see a move made since the last frame as one hop and
+ * walk the passenger in from the new view's entrance).
  */
 void gui_anim_reset_view(gui_anim_t* anim);
 

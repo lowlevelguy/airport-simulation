@@ -401,6 +401,30 @@ static void test_seq_gap_is_counted_as_dropped(void) {
 	TEST_ASSERT_EQUAL_STRING("tick 3 dropped 2\n", dump());
 }
 
+static void test_backwards_seq_is_a_restart_not_a_gap(void) {
+	// The sender restarted: no drop counted, tracking resumes from the new seq
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 500, 1));
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 0, 2));
+	TEST_ASSERT_EQUAL_UINT32(0, store.seq.dropped);
+
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 1, 3));
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 4, 4));	// 2 and 3 lost
+	TEST_ASSERT_EQUAL_UINT32(2, store.seq.dropped);
+
+	// A restart keeps what was counted before it; a duplicate counts nothing
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_SNAPSHOT, 3, 5));
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 3, 6));
+	TEST_ASSERT_EQUAL_UINT32(2, store.seq.dropped);
+
+	// The wrap is neither a restart nor a gap
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 65534, 7));	// restart
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 65535, 8));
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 0, 9));
+	TEST_ASSERT_EQUAL_UINT32(2, store.seq.dropped);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send_seq(GUI_PACKET_UPDATE, 2, 10));	// 1 lost
+	TEST_ASSERT_EQUAL_UINT32(3, store.seq.dropped);
+}
+
 
 /* Tests: snapshots ----------------------------------------------------------*/
 static void test_snapshot_replaces_state(void) {
@@ -426,7 +450,8 @@ static void test_snapshot_replaces_state(void) {
 		"flight 7 dep 3000 gate 2 group 1 boarded 0 missedgone 0\n"
 		"lane 0.3: 3/3 1/2\n", dump());
 	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 2));
-	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 4));
+	TEST_ASSERT_EQUAL_UINT8(GUI_LOC_UNROUTED, pax(4)->location);	// unrouted: kept once
+	TEST_ASSERT_TRUE(pax(4)->survived_snapshot);
 	TEST_ASSERT_EQUAL_UINT8(0, gui_store_lane(&store, GUI_STAGE_PASSPORT, 0)->count);
 	TEST_ASSERT_EQUAL_UINT8(9, pax(3)->flight_id);	// keeps its flight and slot
 	TEST_ASSERT_EQUAL_UINT32(0, store.exits[GUI_STAGE_PASSPORT]);	// snapshots are not exits
@@ -522,9 +547,152 @@ static void test_snapshot_with_created_passenger_keeps_it_unrouted(void) {
 
 	TEST_ASSERT_EQUAL_UINT8(GUI_LOC_UNROUTED, pax(1)->location);
 	TEST_ASSERT_FALSE(pax(1)->joined_known);
+	TEST_ASSERT_FALSE(pax(1)->survived_snapshot);	// listed
 	TEST_ASSERT_EQUAL_UINT8(2, pax(3)->slot);
-	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 2));
+	TEST_ASSERT_TRUE(pax(2)->survived_snapshot);	// unrouted and not listed: kept once
 	TEST_ASSERT_EQUAL_UINT8(0, gui_store_lane(&store, GUI_STAGE_CHECKIN, 3)->count);
+}
+
+static void test_snapshot_keeps_unrouted_passenger_it_cannot_list(void) {
+	two_flights();
+	add_pax(7, 1);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 11));
+
+	// Snapshots list passengers by lane: one still walking in cannot be listed
+	add_flight(7, 3000);
+	add_assign(7, 1, 2);
+	add_flight(9, 4000);
+	add_assign(9, 0, 3);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 20));
+	TEST_ASSERT_EQUAL_UINT8(GUI_LOC_UNROUTED, pax(1)->location);
+	TEST_ASSERT_FALSE(pax(1)->from_snapshot);
+
+	add_move(GUI_STAGE_CHECKIN, 3, 1);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 21));
+	TEST_ASSERT_EQUAL_UINT8(1, gui_store_lane(&store, GUI_STAGE_CHECKIN, 3)->count);
+	TEST_ASSERT_TRUE(pax(1)->flight_known);
+	TEST_ASSERT_EQUAL_UINT8(7, pax(1)->flight_id);
+	TEST_ASSERT_EQUAL_UINT8(2, pax(1)->slot);
+	TEST_ASSERT_EQUAL_STRING(
+		"tick 21 dropped 0\n"
+		"flight 7 dep 3000 gate 2 group 1 boarded 0 missedgone 0\n"
+		"flight 9 dep 4000 gate 3 group 0 boarded 0 missedgone 0\n"
+		"lane 0.3: 1/2\n", dump());
+}
+
+static void test_second_snapshot_drops_passenger_never_routed(void) {
+	two_flights();
+	add_pax(7, 1);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 11));
+
+	add_flight(7, 3000);
+	add_assign(7, 1, 2);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 20));
+	TEST_ASSERT_TRUE(gui_store_find_pax(&store, 1) >= 0);
+
+	// A whole snapshot period without being routed: the back end has dropped it
+	add_flight(7, 3000);
+	add_assign(7, 1, 2);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 30));
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 1));
+}
+
+static void test_snapshot_full_flight_table_evicts_unlisted_flights_first(void) {
+	// Flights 1..4 hold gates 0..3, flights 5..8 are not assigned: the table is full
+	for (uint8_t id = 1; id <= 8u; id++) {
+		add_flight(id, 3000);
+		if (id <= 4u) {
+			add_assign(id, (uint8_t)(id - 1u), (uint8_t)(id - 1u));
+		}
+	}
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 1));
+
+	// A snapshot listing eight other flights, assigned ones first
+	for (uint8_t id = 20; id <= 27u; id++) {
+		add_flight(id, 4000);
+		if (id <= 23u) {
+			add_assign(id, (uint8_t)(id - 20u), (uint8_t)(id - 20u));
+		}
+	}
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 2));
+
+	for (uint8_t id = 20; id <= 27u; id++) {
+		TEST_ASSERT_TRUE_MESSAGE(gui_store_find_flight(&store, id) >= 0, "listed flight lost");
+	}
+	for (uint8_t id = 1; id <= 8u; id++) {
+		TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_flight(&store, id));
+	}
+	for (uint8_t gate = 0; gate < GUI_GATES; gate++) {
+		TEST_ASSERT_EQUAL_INT32(gui_store_find_flight(&store, (uint8_t)(20u + gate)),
+			gui_store_flight_at_gate(&store, gate));
+	}
+	TEST_ASSERT_EQUAL_UINT32(0, store.ignored);
+}
+
+static void test_snapshot_clears_assignment_it_does_not_repeat(void) {
+	add_flight(7, 3000);
+	add_assign(7, 1, 2);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 1));
+	add_pax(7, 1);
+	add_move(GUI_STAGE_BOARDING, 2, 1);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 2));
+	add_remove(1);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 3));
+
+	add_flight(7, 3000);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 4));
+
+	TEST_ASSERT_FALSE(flight(7)->assigned);
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_flight_at_gate(&store, 2));
+	TEST_ASSERT_EQUAL_UINT16(1, flight(7)->boarded);	// counters of a listed flight stay
+	TEST_ASSERT_EQUAL_STRING(
+		"tick 4 dropped 0\n"
+		"flight 7 dep 3000 gate - group - boarded 1 missedgone 0\n", dump());
+}
+
+static void test_flight_of_group_prefers_open_check_in(void) {
+	// Flight 7 (departs 20000) and 9 (departs 40000) share group 1
+	add_flight(7, 20000);
+	add_assign(7, 1, 2);
+	add_flight(9, 40000);
+	add_assign(9, 1, 3);
+	add_flight(5, 30000);
+	add_assign(5, 0, 0);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 1));
+	int32_t f7 = gui_store_find_flight(&store, 7);
+	int32_t f9 = gui_store_find_flight(&store, 9);
+	const uint32_t min = 60000u / (uint32_t)SIMULATION_MS_PER_TICK;
+
+	// Both open: the earliest departure
+	TEST_ASSERT_EQUAL_INT32(f7, gui_store_flight_of_group(&store, 1, 10000));
+	// 7 closes exactly at T-60: then 9
+	TEST_ASSERT_EQUAL_INT32(f7, gui_store_flight_of_group(&store, 1,
+		(tick_t)(20000u - (60u * min) - 1u)));
+	TEST_ASSERT_EQUAL_INT32(f9, gui_store_flight_of_group(&store, 1,
+		(tick_t)(20000u - (60u * min))));
+	TEST_ASSERT_EQUAL_INT32(f9, gui_store_flight_of_group(&store, 1,
+		(tick_t)(40000u - (100u * min))));
+	// Both closed: the latest departure
+	TEST_ASSERT_EQUAL_INT32(f9, gui_store_flight_of_group(&store, 1, 39000));
+	// Other groups
+	TEST_ASSERT_EQUAL_INT32(gui_store_find_flight(&store, 5),
+		gui_store_flight_of_group(&store, 0, 10000));
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_flight_of_group(&store, 2, 10000));
+}
+
+static void test_snapshot_first_seen_check_in_passenger_takes_open_flight_of_group(void) {
+	tick_t now = (tick_t)(40000u - (100u * (60000u / SIMULATION_MS_PER_TICK)));
+
+	add_flight(7, 20000);
+	add_assign(7, 1, 2);
+	add_flight(9, 40000);
+	add_assign(9, 1, 3);
+	add_move(GUI_STAGE_CHECKIN, 3, 50);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, now));
+
+	TEST_ASSERT_EQUAL_UINT8(9, pax(50)->flight_id);
+	TEST_ASSERT_EQUAL_UINT8(3, pax(50)->slot);
+	TEST_ASSERT_TRUE(pax(50)->from_snapshot);
 }
 
 static void test_full_passenger_table_ignores_more(void) {
@@ -541,12 +709,24 @@ static void test_full_passenger_table_ignores_more(void) {
 	TEST_ASSERT_EQUAL_UINT32(2, store.ignored);
 
 	// The omitted passengers fill the table until the snapshot ends, so a new one is ignored
-	// too; they are dropped at its end, and the next snapshot has room
+	// too; being unrouted they are kept by this snapshot and dropped by the next one, and the
+	// snapshot after that has room
 	add_flight(7, 3000);
 	add_move(GUI_STAGE_CHECKIN, 0, 5000);
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 3));
 	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 5000));
-	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 1000));	// omitted: dropped
+	TEST_ASSERT_TRUE(gui_store_find_pax(&store, 1000) >= 0);			// unrouted: kept once
+
+	add_flight(7, 3000);
+	add_move(GUI_STAGE_CHECKIN, 0, 5000);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 4));
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 5000));
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_pax(&store, 1000));	// omitted again: dropped
+
+	add_flight(7, 3000);
+	add_move(GUI_STAGE_CHECKIN, 0, 5000);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 5));
+	TEST_ASSERT_TRUE(gui_store_find_pax(&store, 5000) >= 0);
 }
 
 static void test_dump_is_deterministic(void) {
@@ -616,11 +796,18 @@ int main(void) {
 	RUN_TEST(test_short_or_bad_datagram_is_rejected);
 	RUN_TEST(test_heartbeat_sets_tick_only);
 	RUN_TEST(test_seq_gap_is_counted_as_dropped);
+	RUN_TEST(test_backwards_seq_is_a_restart_not_a_gap);
 	RUN_TEST(test_snapshot_replaces_state);
 	RUN_TEST(test_snapshot_first_seen_passenger_takes_flight_from_lane);
 	RUN_TEST(test_snapshot_keeps_missed_flag_counters_and_joined);
 	RUN_TEST(test_snapshot_duplicate_and_removal_are_ignored);
 	RUN_TEST(test_snapshot_with_created_passenger_keeps_it_unrouted);
+	RUN_TEST(test_snapshot_keeps_unrouted_passenger_it_cannot_list);
+	RUN_TEST(test_second_snapshot_drops_passenger_never_routed);
+	RUN_TEST(test_snapshot_full_flight_table_evicts_unlisted_flights_first);
+	RUN_TEST(test_snapshot_clears_assignment_it_does_not_repeat);
+	RUN_TEST(test_flight_of_group_prefers_open_check_in);
+	RUN_TEST(test_snapshot_first_seen_check_in_passenger_takes_open_flight_of_group);
 	RUN_TEST(test_full_passenger_table_ignores_more);
 	RUN_TEST(test_dump_is_deterministic);
 	RUN_TEST(test_dump_lists_flights_in_table_order_and_missed_marks);

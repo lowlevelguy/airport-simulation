@@ -21,6 +21,9 @@
 #define DERIVE_FLOW_PERIOD_MS	(DERIVE_FLOW_WINDOW_MS / GUI_FLOW_SAMPLES)	// between samples
 #define DERIVE_BANNER_COUNT		(6)
 
+_Static_assert(GUI_STORE_T_CHECKIN_CLOSE == GUI_T_CHECKIN_CLOSE,
+	"the store's check-in group lookup must close check-in when the cards do");
+
 
 /* Types ---------------------------------------------------------------------*/
 /** A deadline banner: when it fires (ticks before departure) and what it says. */
@@ -74,25 +77,6 @@ STATIC bool derive_flight_has_pax(const gui_store_t* store, uint8_t flight_id, u
 	}
 
 	return false;
-}
-
-/**
- * @brief The assigned flight that owns a check-in lane group.
- *
- * @param store: the store
- * @param group: check-in lane group (lane / 3)
- *
- * @return its index in gui_store_t.flights, or -1
- */
-STATIC int32_t derive_flight_of_group(const gui_store_t* store, uint8_t group) {
-	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
-		const gui_flight_t* f = &store->flights[i];
-		if ((f->used == true) && (f->assigned == true) && (f->group == group)) {
-			return i;
-		}
-	}
-
-	return -1;
 }
 
 /**
@@ -336,23 +320,22 @@ bool gui_lane_serving(const gui_store_t* store, uint8_t stage, uint8_t lane, tic
 
 	bool serving = false;
 	int32_t fi = -1;
-	switch ((gui_stage_e)stage) {
-	case GUI_STAGE_CHECKIN:
-		fi = derive_flight_of_group(store, (uint8_t)(lane / 3u));
+	switch (stage) {
+	case (uint8_t)GUI_STAGE_CHECKIN:
+		fi = gui_store_flight_of_group(store, (uint8_t)(lane / 3u), now);
 		serving = (fi >= 0)
 			&& (gui_flight_state(store->flights[fi].departure, now) == GUI_FLIGHT_CHECKIN);
 		break;
-	case GUI_STAGE_BOARDING:
+	case (uint8_t)GUI_STAGE_BOARDING:
 		fi = gui_store_flight_at_gate(store, lane);
 		serving = (fi >= 0)
 			&& (gui_flight_state(store->flights[fi].departure, now) == GUI_FLIGHT_BOARD);
 		break;
-	case GUI_STAGE_PASSPORT:
-	case GUI_STAGE_SECURITY:
+	case (uint8_t)GUI_STAGE_PASSPORT:
+	case (uint8_t)GUI_STAGE_SECURITY:
 		serving = true;
 		break;
-	case GUI_STAGE_LOUNGE:
-	case GUI_STAGE_COUNT:
+	case (uint8_t)GUI_STAGE_LOUNGE:
 	default:
 		break;
 	}

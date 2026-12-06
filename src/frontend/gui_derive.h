@@ -207,9 +207,9 @@ void gui_bar_split(const uint16_t* counts, int32_t n, int32_t total, int32_t wid
  * @param lane: lane within the stage
  * @param now: the current tick
  *
- * @return true when the lane is not empty and its stage is open: check-in lanes while their
- * flight is in check-in, boarding lanes while their flight is boarding, passport and security
- * always; the gate waiting area has no server
+ * @return true when the lane is not empty and its stage is open: check-in lanes while the flight
+ * their group serves (gui_store_flight_of_group()) is in check-in, boarding lanes while their
+ * flight is boarding, passport and security always; the gate waiting area has no server
  */
 bool gui_lane_serving(const gui_store_t* store, uint8_t stage, uint8_t lane, tick_t now);
 

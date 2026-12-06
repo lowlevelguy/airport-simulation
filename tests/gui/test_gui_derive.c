@@ -64,14 +64,18 @@ static void add_remove(uint16_t id) {
 	add(&e);
 }
 
-static void send(uint8_t kind) {
-	gui_header_t h = {kind, pkt_count, next_seq, 1};
+static void send_at(uint8_t kind, tick_t tick) {
+	gui_header_t h = {kind, pkt_count, next_seq, tick};
 	size_t len = GUI_HEADER_SIZE + ((size_t)pkt_count * GUI_ELEMENT_SIZE);
 
 	next_seq++;
 	gui_header_encode(pkt, &h);
 	pkt_count = 0;
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, gui_store_apply(&store, pkt, len, NULL));
+}
+
+static void send(uint8_t kind) {
+	send_at(kind, 1);
 }
 
 static void flights(void) {
@@ -406,6 +410,23 @@ static void test_lane_serving(void) {
 	TEST_ASSERT_FALSE(gui_lane_serving(&store, GUI_STAGE_PASSPORT, GUI_PASSPORT_LANES, board));
 }
 
+static void test_shared_check_in_group_serves_the_open_flight(void) {
+	// Flight 7 has closed; flight 9, assigned the same group, is in check-in
+	tick_t now = (tick_t)(40000 - (100 * MIN));
+	add_flight(7, 20000, 1, 2);
+	add_flight(9, 40000, 1, 3);
+	add_move(GUI_STAGE_CHECKIN, 3, 50);		// first seen: in the group's lanes
+	send_at(GUI_PACKET_SNAPSHOT, now);
+
+	int32_t i = gui_store_find_pax(&store, 50);
+	TEST_ASSERT_TRUE(i >= 0);
+	TEST_ASSERT_EQUAL_UINT8(9, store.pax[i].flight_id);
+	TEST_ASSERT_EQUAL_UINT8(3, store.pax[i].slot);
+	TEST_ASSERT_TRUE(gui_lane_serving(&store, GUI_STAGE_CHECKIN, 3, now));
+	gui_derive_update(&store, now);
+	TEST_ASSERT_FALSE(missed(50));			// the head of an open check-in lane
+}
+
 static void test_building_alert_check_in(void) {
 	flights();
 	add_pax(7, 1);
@@ -653,6 +674,7 @@ int main(void) {
 	RUN_TEST(test_flight_stats);
 	RUN_TEST(test_bar_split);
 	RUN_TEST(test_lane_serving);
+	RUN_TEST(test_shared_check_in_group_serves_the_open_flight);
 	RUN_TEST(test_building_alert_check_in);
 	RUN_TEST(test_building_alert_passport_and_security);
 	RUN_TEST(test_banners_on_crossing_in_slot_order);

@@ -15,6 +15,7 @@
 
 #define STORE_GROUPS		(GUI_CHECKIN_LANES / 3u)	// check-in lane groups, one per flight
 #define STORE_NO_LOCATION	GUI_LOCATION_REMOVED		// "no previous location" in a snapshot
+#define STORE_SEQ_BACKWARDS	(0x8000u)					// seq this far behind: a sender restart
 
 
 /* Types ---------------------------------------------------------------------*/
@@ -23,6 +24,7 @@ typedef struct {
 	bool pax_seen[GUI_MAX_PAX];				// listed by the snapshot
 	uint8_t pax_old_location[GUI_MAX_PAX];	// location before it, STORE_NO_LOCATION if new
 	bool flight_seen[GUI_STORE_FLIGHTS];	// listed by the snapshot
+	bool flight_was_assigned[GUI_STORE_FLIGHTS];	// assigned before it
 } store_snapshot_t;
 
 
@@ -150,27 +152,51 @@ STATIC uint8_t store_flight_slot(const gui_store_t* store, uint8_t flight_id) {
 }
 
 /**
+ * @brief Signed difference of two wire ticks, modulo 2^16 (as gui_tick_diff(), which lives in
+ * gui_derive).
+ *
+ * @param a: a tick
+ * @param b: a tick
+ *
+ * @return a - b in -32768..32767
+ */
+STATIC int32_t store_tick_diff(tick_t a, tick_t b) {
+	uint16_t d = (uint16_t)(a - b);
+
+	if (d >= 0x8000u) {
+		return (int32_t)d - 0x10000;
+	}
+
+	return (int32_t)d;
+}
+
+/**
  * @brief The flight a passenger first seen in a snapshot belongs to, from where it stands.
  *
  * @param store: the store
  * @param location: a valid lane location
  *
- * @return index of the assigned flight listed by this snapshot that owns the check-in lane
- * group or the gate, or -1 (shared passport and security lanes, or no such flight)
+ * @return index of the assigned flight that the check-in lane group serves at the snapshot's
+ * tick (gui_store_flight_of_group()), or of the one listed by this snapshot that holds the gate;
+ * -1 for the shared passport and security lanes, or when there is no such flight
+ *
+ * @note A snapshot clears every assignment when it starts, so an assigned flight is one this
+ * snapshot has assigned.
  */
 STATIC int32_t store_flight_of_lane(const gui_store_t* store, uint8_t location) {
 	uint8_t stage = GUI_LOCATION_STAGE(location);
 	uint8_t lane = GUI_LOCATION_LANE(location);
 
+	if (stage == (uint8_t)GUI_STAGE_CHECKIN) {
+		return gui_store_flight_of_group(store, (uint8_t)(lane / 3u), store->tick);
+	}
+	if ((stage != (uint8_t)GUI_STAGE_LOUNGE) && (stage != (uint8_t)GUI_STAGE_BOARDING)) {
+		return -1;
+	}
+
 	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
 		const gui_flight_t* f = &store->flights[i];
-		if ((f->used == false) || (f->assigned == false) || (store_snap.flight_seen[i] == false)) {
-			continue;
-		}
-		if ((stage == (uint8_t)GUI_STAGE_CHECKIN) && (f->group == (uint8_t)(lane / 3u))) {
-			return i;
-		}
-		if (((stage == (uint8_t)GUI_STAGE_LOUNGE) || (stage == (uint8_t)GUI_STAGE_BOARDING))
+		if ((f->used == true) && (f->assigned == true) && (store_snap.flight_seen[i] == true)
 			&& (f->gate == lane)) {
 			return i;
 		}
@@ -180,14 +206,41 @@ STATIC int32_t store_flight_of_lane(const gui_store_t* store, uint8_t location) 
 }
 
 /**
+ * @brief The record a new flight takes when the table is full during a snapshot: one the
+ * snapshot has not listed, preferring one that was unassigned before the snapshot.
+ *
+ * @param store: the store
+ *
+ * @return its index in gui_store_t.flights, or -1 when the snapshot has listed every record
+ */
+STATIC int32_t store_flight_unlisted(const gui_store_t* store) {
+	int32_t was_assigned = -1;
+
+	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
+		if ((store->flights[i].used == false) || (store_snap.flight_seen[i] == true)) {
+			continue;
+		}
+		if (store_snap.flight_was_assigned[i] == false) {
+			return i;
+		}
+		if (was_assigned < 0) {
+			was_assigned = i;
+		}
+	}
+
+	return was_assigned;
+}
+
+/**
  * @brief Applies FLIGHT_CREATED: adds a flight, or refreshes the departure of a known one.
  *
  * @param store: the store
  * @param e: the element
  * @param snapshot: whether it comes from a snapshot
  *
- * @details A new flight takes a free record; with a full table it evicts the first unassigned
- * one, and is ignored if every record is assigned.
+ * @details A new flight takes a free record. With a full table, a snapshot first evicts a flight
+ * it has not listed (store_flight_unlisted()), which its end would drop anyway; otherwise the
+ * first unassigned flight is evicted, and the new one is ignored if every record is assigned.
  */
 STATIC void store_flight_created(gui_store_t* store, const gui_element_t* e, bool snapshot) {
 	int32_t fi = gui_store_find_flight(store, e->flight_id);
@@ -197,6 +250,9 @@ STATIC void store_flight_created(gui_store_t* store, const gui_element_t* e, boo
 			if (store->flights[i].used == false) {
 				fi = i;
 			}
+		}
+		if ((fi < 0) && (snapshot == true)) {
+			fi = store_flight_unlisted(store);
 		}
 		for (int32_t i = 0; (i < GUI_STORE_FLIGHTS) && (fi < 0); i++) {
 			if (store->flights[i].assigned == false) {
@@ -384,6 +440,7 @@ STATIC void store_pax_listed(gui_store_t* store, const gui_element_t* e) {
 			return;
 		}
 
+		store->pax[pi].from_snapshot = true;
 		int32_t fi = store_flight_of_lane(store, e->location);
 		if (fi >= 0) {
 			store->pax[pi].flight_known = true;
@@ -397,7 +454,8 @@ STATIC void store_pax_listed(gui_store_t* store, const gui_element_t* e) {
 }
 
 /**
- * @brief Starts applying a snapshot: lanes empty, everything unlisted, every passenger unrouted.
+ * @brief Starts applying a snapshot: lanes empty, everything unlisted, every flight unassigned
+ * (its FLIGHT_ASSIGNED sets it again), every passenger unrouted.
  *
  * @param store: the store
  */
@@ -407,6 +465,9 @@ STATIC void store_snapshot_begin(gui_store_t* store) {
 	}
 	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
 		store_snap.flight_seen[i] = false;
+		store_snap.flight_was_assigned[i] = (store->flights[i].used == true)
+			&& (store->flights[i].assigned == true);
+		store->flights[i].assigned = false;
 	}
 	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
 		gui_pax_t* p = &store->pax[i];
@@ -424,6 +485,10 @@ STATIC void store_snapshot_begin(gui_store_t* store) {
  * joined its lane if the snapshot shows it somewhere else.
  *
  * @param store: the store
+ *
+ * @details Snapshots list passengers by their lanes, so one cannot list a passenger that was
+ * unrouted before it: such a passenger is kept, unrouted, the first time, and dropped by the next
+ * snapshot that does not list it either.
  */
 STATIC void store_snapshot_end(gui_store_t* store) {
 	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
@@ -434,7 +499,12 @@ STATIC void store_snapshot_end(gui_store_t* store) {
 	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
 		gui_pax_t* p = &store->pax[i];
 		if (store_snap.pax_seen[i] == false) {
-			p->used = false;	// in no lane: the lanes were emptied
+			if ((store_snap.pax_old_location[i] == GUI_LOC_UNROUTED)
+				&& (p->survived_snapshot == false)) {
+				p->survived_snapshot = true;	// kept once, still unrouted
+			} else {
+				p->used = false;	// in no lane: the lanes were emptied
+			}
 		} else if (p->location != store_snap.pax_old_location[i]) {
 			p->joined_known = false;
 		} else {
@@ -451,17 +521,17 @@ STATIC void store_snapshot_end(gui_store_t* store) {
  * @param snapshot: whether it comes from a snapshot
  */
 STATIC void store_apply_element(gui_store_t* store, const gui_element_t* e, bool snapshot) {
-	switch ((gui_element_type_e)e->type) {
-	case GUI_ELEMENT_FLIGHT_CREATED:
+	switch (e->type) {
+	case (uint8_t)GUI_ELEMENT_FLIGHT_CREATED:
 		store_flight_created(store, e, snapshot);
 		break;
-	case GUI_ELEMENT_FLIGHT_ASSIGNED:
+	case (uint8_t)GUI_ELEMENT_FLIGHT_ASSIGNED:
 		store_flight_assigned(store, e, snapshot);
 		break;
-	case GUI_ELEMENT_PASSENGER_CREATED:
+	case (uint8_t)GUI_ELEMENT_PASSENGER_CREATED:
 		store_pax_created(store, e, snapshot);
 		break;
-	case GUI_ELEMENT_PASSENGER_MOVED:
+	case (uint8_t)GUI_ELEMENT_PASSENGER_MOVED:
 		if (snapshot == true) {
 			store_pax_listed(store, e);
 		} else {
@@ -471,6 +541,27 @@ STATIC void store_apply_element(gui_store_t* store, const gui_element_t* e, bool
 	default:
 		break;
 	}
+}
+
+/**
+ * @brief Records the `seq` of an update or a snapshot in the dropped-packet counter.
+ *
+ * @param store: the store
+ * @param seq: the `seq` of the packet
+ *
+ * @details A `seq` behind the expected one (by half the 16-bit range or more) is not a gap of
+ * tens of thousands of packets but a sender that restarted (or a duplicate): the tracker starts
+ * again at it and counts nothing; the count so far is kept.
+ */
+STATIC void store_seq_observe(gui_store_t* store, uint16_t seq) {
+	if ((store->seq.started == true)
+		&& ((uint16_t)(seq - store->seq.next) >= STORE_SEQ_BACKWARDS)) {
+		uint32_t dropped = store->seq.dropped;
+		gui_seq_init(&store->seq);
+		store->seq.dropped = dropped;
+	}
+
+	gui_seq_observe(&store->seq, seq);
 }
 
 /**
@@ -519,7 +610,7 @@ gui_protocol_status_e gui_store_apply(gui_store_t* store, const uint8_t* buf, si
 
 	bool snapshot = (header.kind == (uint8_t)GUI_PACKET_SNAPSHOT);
 	if (header.kind != (uint8_t)GUI_PACKET_HEARTBEAT) {
-		gui_seq_observe(&store->seq, header.seq);
+		store_seq_observe(store, header.seq);
 	}
 	store->have_tick = true;
 	store->tick = header.tick;
@@ -620,6 +711,34 @@ int32_t gui_store_flight_at_gate(const gui_store_t* store, uint8_t gate) {
 	}
 
 	return -1;
+}
+
+int32_t gui_store_flight_of_group(const gui_store_t* store, uint8_t group, tick_t now) {
+	int32_t open = -1;			// check-in still open: the earliest departure
+	int32_t open_d = 0;
+	int32_t closed = -1;		// none open: the latest departure
+	int32_t closed_d = 0;
+
+	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
+		const gui_flight_t* f = &store->flights[i];
+		if ((f->used == false) || (f->assigned == false) || (f->group != group)) {
+			continue;
+		}
+		int32_t d = store_tick_diff(f->departure, now);
+		if (d > GUI_STORE_T_CHECKIN_CLOSE) {
+			if ((open < 0) || (d < open_d)) {
+				open = i;
+				open_d = d;
+			}
+		} else if ((closed < 0) || (d > closed_d)) {
+			closed = i;
+			closed_d = d;
+		} else {
+			// closed, and departs before the latest one found
+		}
+	}
+
+	return (open >= 0) ? open : closed;
 }
 
 /*
