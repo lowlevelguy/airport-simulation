@@ -5,6 +5,17 @@ Newest first.
 
 ---
 
+## 2026-12-06 — stage: enforce boarding window and gate close
+
+Boarding arrivals now open at T-50, boarding service opens at T-40, and the gate lane
+uses a 10-second mean service time. `gate_server()` rechecks T-15 after waiting for
+boarding to open and after sampling service time, so it does not start service at or
+after closing; service already started before closing may finish. Added deterministic
+tests for these timing boundaries and updated SDD-07/08. Tests were not run in this
+session.
+
+---
+
 ## 2026-12-05 — merge: gate waiting areas into the independent-server stage
 
 Resolved the merge of the remote gate-area commits with our stage refactor. Kept the

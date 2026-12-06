@@ -219,6 +219,7 @@ STATIC void lane_forward_passenger(stage_t* next, passenger_t* passenger) {
 	while (next->router(next, passenger, NULL) == ROUTER_STATUS_LANES_FULL) {
 		clock_status_e status = clock_set_alarm(1u);
 		assert(status == CLOCK_STATUS_OK);
+		//silences the unused variable warning
 		(void)status;
 	}
 }
@@ -234,6 +235,19 @@ STATIC stage_phase_e stage_phase(int64_t remaining_ticks, tick_t opens, tick_t c
 		return STAGE_PHASE_AFTER_WINDOW;
 	}
 	return STAGE_PHASE_IN_WINDOW;
+}
+
+/**
+ * @brief Samples one service duration and converts it to at least one tick.
+ */
+STATIC tick_t lane_sample_service_ticks(const lane_t* lane) {
+	const float service_ms = random_exp(lane->mean_serving_time,
+			5.0f * lane->mean_serving_time);
+	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
+	if (duration == 0u) {
+		duration = 1u;
+	}
+	return duration;
 }
 
 /**
@@ -266,11 +280,7 @@ STATIC void* check_in_server(void* params) {
 				break;
 		}
 
-		tick_t duration = SIMULATION_MS_TO_TICKS(
-			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
-		if (duration == 0u) {
-			duration = 1u;
-		}
+		tick_t duration = lane_sample_service_ticks(lane);
 		clock_status_e status = clock_set_alarm(duration);
 		assert(status == CLOCK_STATUS_OK);
 		(void)status;
@@ -291,11 +301,7 @@ STATIC void* passport_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		tick_t duration = SIMULATION_MS_TO_TICKS(
-			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
-		if (duration == 0u) {
-			duration = 1u;
-		}
+		tick_t duration = lane_sample_service_ticks(lane);
 		clock_status_e status = clock_set_alarm(duration);
 		assert(status == CLOCK_STATUS_OK);
 		(void)status;
@@ -316,11 +322,7 @@ STATIC void* security_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		tick_t duration = SIMULATION_MS_TO_TICKS(
-			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
-		if (duration == 0u) {
-			duration = 1u;
-		}
+		tick_t duration = lane_sample_service_ticks(lane);
 		clock_status_e status = clock_set_alarm(duration);
 		assert(status == CLOCK_STATUS_OK);
 		(void)status;
@@ -368,11 +370,19 @@ STATIC void* gate_server(void* params) {
 				break;
 		}
 
-		tick_t duration = SIMULATION_MS_TO_TICKS(
-			random_exp(lane->mean_serving_time, 5.0f * lane->mean_serving_time));
-		if (duration == 0u) {
-			duration = 1u;
+		remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			continue;
 		}
+
+		tick_t duration = lane_sample_service_ticks(lane);
+		remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			continue;
+		}
+
 		clock_status_e status = clock_set_alarm(duration);
 		assert(status == CLOCK_STATUS_OK);
 		(void)status;

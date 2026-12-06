@@ -284,6 +284,22 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_gate_server
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_gate_server.c
+		${CMAKE_SOURCE_DIR}/src/backend/stage.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
 	NAME test_flight
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
