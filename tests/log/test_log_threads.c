@@ -61,9 +61,9 @@ tick_t clock_get_tick_count(void) {
  * @brief Records a failure from a sink without calling Unity off the main thread.
  */
 static void record_failure(void) {
-	(void)pthread_mutex_lock(&failures_mtx);
+	pthread_mutex_lock(&failures_mtx);
 	failures++;
-	(void)pthread_mutex_unlock(&failures_mtx);
+	pthread_mutex_unlock(&failures_mtx);
 }
 
 /**
@@ -156,10 +156,10 @@ static void* producer_thread(void* arg) {
 	(void)arg;
 
 	LOG_ERROR("marker");
-	(void)pthread_mutex_lock(&causal_mtx);
+	pthread_mutex_lock(&causal_mtx);
 	causal_step_done = true;
-	(void)pthread_cond_broadcast(&causal_cv);
-	(void)pthread_mutex_unlock(&causal_mtx);
+	pthread_cond_broadcast(&causal_cv);
+	pthread_mutex_unlock(&causal_mtx);
 
 	return NULL;
 }
@@ -170,11 +170,11 @@ static void* producer_thread(void* arg) {
 static void* consumer_thread(void* arg) {
 	(void)arg;
 
-	(void)pthread_mutex_lock(&causal_mtx);
+	pthread_mutex_lock(&causal_mtx);
 	while (causal_step_done == false) {
-		(void)pthread_cond_wait(&causal_cv, &causal_mtx);
+		pthread_cond_wait(&causal_cv, &causal_mtx);
 	}
-	(void)pthread_mutex_unlock(&causal_mtx);
+	pthread_mutex_unlock(&causal_mtx);
 
 	LOG_ERROR("after");
 
@@ -267,9 +267,9 @@ static void test_causal_ordering_survives_concurrent_level_changes(void) {
 void setUp(void) {
 	atomic_store_explicit(&sim_tick, 0u, memory_order_relaxed);
 
-	(void)pthread_mutex_lock(&failures_mtx);
+	pthread_mutex_lock(&failures_mtx);
 	failures = 0u;
-	(void)pthread_mutex_unlock(&failures_mtx);
+	pthread_mutex_unlock(&failures_mtx);
 
 	expected_global_seq = 0u;
 	memset(&prev_realtime, 0, sizeof(prev_realtime));

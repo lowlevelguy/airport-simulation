@@ -9,8 +9,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "clock.h"
-
 #include "log.h"
 
 
@@ -38,14 +36,7 @@ typedef struct {
 
 
 /* Private variables -----------------------------------------------------------------------------*/
-static log_state_t logger = {
-	.mutex = PTHREAD_MUTEX_INITIALIZER,
-	.seq = 0u,
-	.file = NULL,
-	.config = {0},
-	.msg_buf = {0},
-	.line_buf = {0},
-};
+static log_state_t logger = { .mutex = PTHREAD_MUTEX_INITIALIZER };
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -78,7 +69,6 @@ static LogStatus_e log_commit_locked(LogLevel_e level, const char* file, const c
 	struct timespec now;
 	struct tm local;
 	LogStatus_e status = LOG_STATUS_OK;
-	int length;
 
 	if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
 		memset(&now, 0, sizeof(now));
@@ -88,7 +78,7 @@ static LogStatus_e log_commit_locked(LogLevel_e level, const char* file, const c
 		memset(&local, 0, sizeof(local));
 	}
 
-	/* Capture ordering and both clocks under one lock so sinks see a total order. */
+	// Capture ordering and both clocks under one lock so sinks see a total order.
 	record.seq = logger.seq++;
 	record.realtime = now;
 	record.sim_ticks = clock_get_tick_count();
@@ -100,13 +90,11 @@ static LogStatus_e log_commit_locked(LogLevel_e level, const char* file, const c
 	(void)vsnprintf(logger.msg_buf, sizeof(logger.msg_buf), fmt, args);
 	record.message = logger.msg_buf;
 
-	length = snprintf(logger.line_buf, sizeof(logger.line_buf),
-		"[%llu] %02d:%02d:%02d.%06ld t=%u %s %s:%u %s: %s\n",
-		(unsigned long long)record.seq, local.tm_hour, local.tm_min, local.tm_sec,
-		(long)(now.tv_nsec / LOG_NSEC_PER_USEC), (unsigned int)record.sim_ticks,
-		log_level_tag(level), file, (unsigned int)line, func, logger.msg_buf);
-
-	if (length < 0) {
+	if (snprintf(logger.line_buf, sizeof(logger.line_buf),
+			"[%llu] %02d:%02d:%02d.%06ld t=%u %s %s:%u %s: %s\n",
+			(unsigned long long)record.seq, local.tm_hour, local.tm_min, local.tm_sec,
+			(long)(now.tv_nsec / LOG_NSEC_PER_USEC), (unsigned int)record.sim_ticks,
+			log_level_tag(level), file, (unsigned int)line, func, logger.msg_buf) < 0) {
 		status = LOG_STATUS_ERR_IO;
 	}
 
@@ -171,7 +159,7 @@ LogStatus_e log_init(const log_config_t* config) {
 		logger.seq = 0u;
 	}
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }
@@ -193,7 +181,7 @@ LogStatus_e log_deinit(void) {
 	memset(&logger.config, 0, sizeof(logger.config));
 	logger.seq = 0u;
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }
@@ -214,7 +202,7 @@ LogStatus_e log_set_level(LogLevel_e level) {
 	}
 
 	logger.config.level = level;
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return LOG_STATUS_OK;
 }
@@ -250,7 +238,7 @@ LogStatus_e log_write(LogLevel_e level, const char* file, const char* func,
 		va_end(args);
 	}
 
-	(void)pthread_mutex_unlock(&logger.mutex);
+	pthread_mutex_unlock(&logger.mutex);
 
 	return status;
 }

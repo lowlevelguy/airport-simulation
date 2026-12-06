@@ -55,7 +55,7 @@ target_compile_options(sim_warnings INTERFACE
 	-Wshadow -Wconversion -Wsign-conversion
 	-Wcast-align -Wcast-qual -Wwrite-strings
 	-Wundef -Wpointer-arith
-	-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations
+	-Wstrict-prototypes
 	-Wold-style-definition -Wredundant-decls -Wnested-externs
 	-Wswitch-enum -Wswitch-default
 	-Wformat=2 -Wformat-security
@@ -77,8 +77,8 @@ if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
 else ()
-	# Application target goes here once src/ grows past the queue module, e.g.
-	#   add_executable(${PROJECT_NAME} src/main.c src/queue.c)
+	# Application target goes here once the backend is composable, e.g.
+	#   add_executable(${PROJECT_NAME} <backend sources>)
 	#   target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads)
 	message(STATUS "BUILD_TESTING=OFF: no application target defined yet")
 endif ()

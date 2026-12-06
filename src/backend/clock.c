@@ -13,8 +13,6 @@
 #define ALARM_COUNT				(64)
 #endif /* ALARM_COUNT */
 
-#define UNUSED(x)				((void)(x))
-
 #ifndef BUILD_TESTING
 #define STATIC static
 #else
@@ -31,10 +29,8 @@ typedef struct {
 
 
 /* Private variables -----------------------------------------------------------------------------*/
-STATIC pthread_t clk_thread;
-
 STATIC _Atomic tick_t tick_count = 0;
-STATIC alarm_t alarms[ALARM_COUNT] = {0};
+static alarm_t alarms[ALARM_COUNT] = {0};
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -45,9 +41,9 @@ STATIC alarm_t alarms[ALARM_COUNT] = {0};
  * @param params: unused
  * @return unused; NULL
  */
-/* Not STATIC; it is not exported to any test. */
+// Not STATIC; it is not exported to any test.
 static void* clock_thread(void* params) {
-	UNUSED(params);
+	(void)params;
 	
 	struct timespec timer = {
 		.tv_sec = 0,
@@ -90,7 +86,8 @@ void clock_init(void) {
 		pthread_cond_init(&alarms[i].elapsed_condition, NULL);
 	}
 
-	pthread_create(&clk_thread, &thread_attr, clock_thread, NULL);
+	pthread_t clock_thread_id;
+	pthread_create(&clock_thread_id, &thread_attr, clock_thread, NULL);
 }
 
 clock_status_e clock_set_alarm(tick_t duration) {
@@ -101,7 +98,7 @@ clock_status_e clock_set_alarm(tick_t duration) {
 	for (int i = 0; i < ALARM_COUNT; i++) {
 		pthread_mutex_lock(&alarms[i].mutex);
 
-		// Alarm slot is free iff remainig_ticks == 0
+		// Alarm slot is free iff remaining_ticks == 0
 		if (alarms[i].remaining_ticks == 0) {
 			alarms[i].remaining_ticks = duration;
 			
@@ -116,6 +113,16 @@ clock_status_e clock_set_alarm(tick_t duration) {
 
 	// No free alarm slots
 	return CLOCK_STATUS_ALARMS_FULL;
+}
+
+clock_status_e clock_set_alarm_until(tick_t deadline) {
+	tick_t now = clock_get_tick_count();
+
+	if (deadline <= now) {
+		return CLOCK_STATUS_OK;
+	}
+
+	return clock_set_alarm((tick_t)(deadline - now));
 }
 
 tick_t clock_get_tick_count(void) {

@@ -143,9 +143,9 @@ add_cmock_test(
 	NAME test_queue
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/queue/test_queue.c
-		${CMAKE_SOURCE_DIR}/src/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
 	LINK_OPTIONS
@@ -158,9 +158,9 @@ foreach (cap 1 7 255)
 		NAME test_queue_wrap_${cap}
 		SOURCES
 			${CMAKE_CURRENT_SOURCE_DIR}/queue/test_queue_wrap.c
-			${CMAKE_SOURCE_DIR}/src/queue.c
+			${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		INCLUDES
-			${CMAKE_SOURCE_DIR}/src
+			${CMAKE_SOURCE_DIR}/src/backend
 		COMPILE_DEFS
 			QUEUE_TEST_CAP=${cap}
 		LIBS
@@ -172,9 +172,9 @@ add_cmock_test(
 	NAME test_queue_threads
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/queue/test_queue_threads.c
-		${CMAKE_SOURCE_DIR}/src/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
 )
@@ -183,9 +183,9 @@ add_cmock_test(
 	NAME test_clock
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/clock/test_clock.c
-		${CMAKE_SOURCE_DIR}/src/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING
 		ALARM_COUNT=4
@@ -197,9 +197,9 @@ add_cmock_test(
 	NAME test_clock_threads
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/clock/test_clock_threads.c
-		${CMAKE_SOURCE_DIR}/src/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		ALARM_COUNT=4
 	LIBS
@@ -210,11 +210,11 @@ add_cmock_test(
 	NAME test_log
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log.c
-		${CMAKE_SOURCE_DIR}/src/log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	MOCKS
-		${CMAKE_SOURCE_DIR}/src/clock.h
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
 )
@@ -223,11 +223,11 @@ add_cmock_test(
 	NAME test_log_release
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log_release.c
-		${CMAKE_SOURCE_DIR}/src/log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	MOCKS
-		${CMAKE_SOURCE_DIR}/src/clock.h
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		LOG_BUILD_LEVEL=LOG_BUILD_LEVEL_RELEASE
 	LIBS
@@ -238,9 +238,84 @@ add_cmock_test(
 	NAME test_log_threads
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/log/test_log_threads.c
-		${CMAKE_SOURCE_DIR}/src/log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	INCLUDES
-		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
+)
+
+
+set(STAGE_SOURCES
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/check_in.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/security.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/gate.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stages.c
+)
+
+add_cmock_test(
+	NAME test_router_policies
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
+		${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m					# Standard math library
+)
+
+add_cmock_test(
+	NAME test_lane_servers
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_lane_servers.c
+		${STAGE_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
+	NAME test_deadlines
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c
+		${STAGE_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
 )
