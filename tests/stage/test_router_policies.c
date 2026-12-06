@@ -57,6 +57,7 @@ static void stage_fixture_init(void) {
         // compile-time literals), so the fixture writes it through a cast
         fixture.stage.lanes = fixture.lanes;
         *((uint8_t*)&fixture.stage.lane_count) = TEST_LANE_COUNT;
+        fixture.stage.lanes_per_flight = 0u;
         fixture.stage.router = NULL;
 
         for (uint8_t i = 0u; i < TEST_LANE_COUNT; i++) {
@@ -71,6 +72,7 @@ static void stage_fixture_init(void) {
         flight.id = 1u;
         flight.registrations_count = 0u;
         flight.departure_time = 0u;
+        flight.gate_slot = FLIGHT_GATE_SLOT_UNASSIGNED;
 
         passenger.id = PASSENGER_ID;
         passenger.flight = &flight;
@@ -248,6 +250,31 @@ void test_router_least_expected_serving_time_accounts_for_service_rates(void) {
 }
 
 /**
+ * @brief Restricts check-in routing to the lane group assigned to the passenger's flight slot.
+ */
+void test_stage_route_passenger_restricts_check_in_to_flight_group(void) {
+	fixture.stage.lanes_per_flight = 1u;
+	fixture.stage.router = router_policy_least_populated_lane;
+	flight.gate_slot = 1u;
+
+	TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_OK,
+			stage_route_passenger(&fixture.stage, &passenger));
+	TEST_ASSERT_EQUAL_UINT8(0u, fixture.lanes[0].queue.size);
+	TEST_ASSERT_EQUAL_UINT8(1u, fixture.lanes[1].queue.size);
+	TEST_ASSERT_EQUAL_UINT8(0u, fixture.lanes[2].queue.size);
+
+	fill_lane(1u, LANE_CAPACITY);
+	TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_LANES_FULL,
+			stage_route_passenger(&fixture.stage, &passenger));
+	TEST_ASSERT_EQUAL_UINT8(0u, fixture.lanes[0].queue.size);
+	TEST_ASSERT_EQUAL_UINT8(0u, fixture.lanes[2].queue.size);
+
+	flight.gate_slot = FLIGHT_GATE_SLOT_UNASSIGNED;
+	TEST_ASSERT_EQUAL_INT(ROUTER_STATUS_INVALID,
+			stage_route_passenger(&fixture.stage, &passenger));
+}
+
+/**
  * @brief Routes every flight only to its assigned gate lane and never spills into another lane.
  */
 void test_gate_router_uses_assigned_slot_and_does_not_spill(void) {
@@ -312,6 +339,7 @@ int main(void) {
         RUN_TEST(test_router_first_non_full_joins_lowest_index_lane_with_capacity);
         RUN_TEST(test_router_least_populated_joins_shortest_line_in_group);
         RUN_TEST(test_router_least_expected_serving_time_accounts_for_service_rates);
+        RUN_TEST(test_stage_route_passenger_restricts_check_in_to_flight_group);
         RUN_TEST(test_gate_router_uses_assigned_slot_and_does_not_spill);
         RUN_TEST(test_gate_router_rejects_unassigned_flight);
 

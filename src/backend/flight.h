@@ -18,6 +18,8 @@ typedef struct flight {
 	uint8_t registrations_count;
 	tick_t departure_time;
 	uint8_t gate_slot;
+	_Atomic uint8_t checked_in_count;
+	_Atomic uint8_t missed_at_check_in_count;
 	_Atomic uint8_t boarded_count;
 	_Atomic uint8_t missed_at_gate_count;
 	random_generator_t random_generator;
@@ -53,6 +55,16 @@ bool flight_assign_gate_slot(flight_t* flight, uint8_t gate_slot);
  * @warning The caller must ensure that no thread or queued passenger still uses the slot.
  */
 void flight_release_gate_slot(flight_t* flight);
+
+/**
+ * @brief Records a passenger who completed check-in by the deadline.
+ */
+void flight_record_checked_in(flight_t* flight);
+
+/**
+ * @brief Records a passenger who missed the check-in deadline.
+ */
+void flight_record_missed_at_check_in(flight_t* flight);
 
 /**
  * @brief Records a passenger who completed boarding service.

@@ -237,7 +237,7 @@ STATIC bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
 STATIC void lane_forward_passenger(stage_t* next, passenger_t* passenger) {
 	router_status_e route_status;
 	do {
-		route_status = next->router(next, passenger, NULL);
+		route_status = stage_route_passenger(next, passenger);
 		if (route_status != ROUTER_STATUS_LANES_FULL) {
 			break;
 		}
@@ -300,6 +300,7 @@ STATIC void* check_in_server(void* params) {
 				break;
 			}
 			case STAGE_PHASE_AFTER_WINDOW:
+				flight_record_missed_at_check_in(passenger->flight);
 				continue;
 			case STAGE_PHASE_IN_WINDOW:
 				break;
@@ -308,12 +309,26 @@ STATIC void* check_in_server(void* params) {
 				break;
 		}
 
+		remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		if (remaining <= (int64_t)STAGE_CHECK_IN_CLOSES_T_MINUS_TICKS) {
+			flight_record_missed_at_check_in(passenger->flight);
+			continue;
+		}
+
 		tick_t duration = lane_sample_service_ticks(lane);
 		clock_status_e status = clock_set_alarm(duration);
 		assert(status == CLOCK_STATUS_OK);
 		(void)status;
 		atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 			memory_order_relaxed);
+		remaining = (int64_t)passenger->flight->departure_time -
+			(int64_t)clock_get_tick_count();
+		if (remaining < (int64_t)STAGE_CHECK_IN_CLOSES_T_MINUS_TICKS) {
+			flight_record_missed_at_check_in(passenger->flight);
+			continue;
+		}
+		flight_record_checked_in(passenger->flight);
 		lane_forward_passenger(&departure_passport_stage, passenger);
 	}
 
@@ -464,23 +479,56 @@ STATIC void stage_start_servers(stage_t* stage, void* (*server)(void*)) {
 stage_t check_in_stage = {
 	.lanes = check_in_lanes,
 	.lane_count = STAGE_CHECK_IN_LANE_COUNT,
+	.lanes_per_flight = STAGE_CHECK_IN_LANE_COUNT_PER_FLIGHT,
 	.router = router_policy_least_populated_lane,
 }, departure_passport_stage = {
 	.lanes = departure_passport_lanes,
 	.lane_count = STAGE_DEPARTURE_PASSPORT_LANE_COUNT,
+	.lanes_per_flight = 0u,
 	.router = router_policy_least_populated_lane,
 }, departure_security_stage = {
 	.lanes = departure_security_lanes,
 	.lane_count = STAGE_DEPARTURE_SECURITY_LANE_COUNT,
+	.lanes_per_flight = 0u,
 	.router = router_policy_least_populated_lane,
 }, gate_stage = {
 	.lanes = gate_lanes,
 	.lane_count = STAGE_GATE_LANE_COUNT,
+	.lanes_per_flight = 0u,
 	.router = router_policy_gate_slot,
 };
 
 
 /* Public functions ------------------------------------------------------------------------------*/
+router_status_e stage_route_passenger(stage_t* stage, const passenger_t* passenger) {
+	if ((stage == NULL) || (stage->lanes == NULL) || (stage->router == NULL)
+			|| (passenger == NULL)) {
+		return ROUTER_STATUS_INVALID;
+	}
+
+	router_params_t params;
+	const router_params_t* params_ptr = NULL;
+	if (stage->lanes_per_flight > 0u) {
+		if ((passenger->flight == NULL)
+				|| (passenger->flight->gate_slot >= FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT)) {
+			return ROUTER_STATUS_INVALID;
+		}
+
+		const uint16_t lane_group_offset = (uint16_t)passenger->flight->gate_slot *
+			(uint16_t)stage->lanes_per_flight;
+		const uint16_t lane_group_end = lane_group_offset + (uint16_t)stage->lanes_per_flight;
+		if (lane_group_end > (uint16_t)stage->lane_count) {
+			return ROUTER_STATUS_INVALID;
+		}
+
+		params.lane_group_offset = (uint8_t)lane_group_offset;
+		params.lane_group_size = stage->lanes_per_flight;
+		params_ptr = &params;
+	}
+
+	return stage->router(stage, passenger, params_ptr);
+}
+
 void stages_init(void) {
 	stage_init_lanes(check_in_stage.lanes, check_in_lane_buffers,
 		check_in_stage.lane_count, STAGE_CHECK_IN_MEAN_SERVICE_SECONDS * 1000.0f);

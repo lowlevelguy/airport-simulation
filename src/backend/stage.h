@@ -60,14 +60,14 @@ typedef enum {
 typedef struct stage {
 	lane_t* lanes;
 	const uint8_t lane_count;
+	uint8_t lanes_per_flight;
 
 	/**
-	 * @brief Routes @p passenger to one of the lanes in @p stage, in accordance with the routing
-	 * parameters @p params.
+	 * @brief Selects a lane according to the routing policy and eligible lane group.
 	 *
 	 * @param stage: pointer to the stage wherein routing occurs
 	 * @param passenger: pointer to the passenger to route
-	 * @param params: pointer to routing parameters; keep NULL for default
+	 * @param params: optional lane-group restriction; NULL selects all lanes
 	 *
 	 * @return ROUTER_STATUS_OK on success, ROUTER_STATUS_LANES_FULL if all lanes are full,
 	 *         ROUTER_STATUS_INVALID if the passenger cannot be routed to this stage.
@@ -84,6 +84,17 @@ extern stage_t departure_security_stage;
 extern stage_t gate_stage;
 
 /* Functions -------------------------------------------------------------------------------------*/
+/**
+ * @brief Routes a passenger using the stage's policy and flight-eligible lane group.
+ *
+ * Check-in stages with @c lanes_per_flight set derive the passenger's lane group from its
+ * assigned flight slot. Other stages route across all lanes.
+ *
+ * @return ROUTER_STATUS_OK on success, ROUTER_STATUS_LANES_FULL if eligible lanes are full,
+ *         ROUTER_STATUS_INVALID if the passenger or stage configuration is invalid
+ */
+router_status_e stage_route_passenger(stage_t* stage, const passenger_t* passenger);
+
 /**
  * @brief Initialises all airport stages.
  */
