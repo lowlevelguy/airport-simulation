@@ -385,9 +385,11 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
