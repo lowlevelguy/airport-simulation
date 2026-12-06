@@ -4,6 +4,7 @@
 #include "gfx_backend.h"
 #include "gui_font.h"
 #include "gui_layout.h"
+#include "gui_palette.h"
 
 
 /* Macros --------------------------------------------------------------------*/
@@ -138,7 +139,7 @@ void gfx_frame_begin(uint32_t colour) {
 	camera.offset.y = (float)((GetScreenHeight() - (GUI_CANVAS_H * scale)) / 2);
 
 	BeginDrawing();
-	ClearBackground(BLACK);
+	ClearBackground(module_colour(GUI_INK, 255u));	// Ink letterbox (frontend-plan.md 4.1)
 	BeginMode2D(camera);
 	DrawRectangle(0, 0, GUI_CANVAS_W, GUI_CANVAS_H, module_colour(colour, 255u));
 }
