@@ -7,7 +7,7 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
-## 2026-12-06 — Front end implemented (modules, transport, feed, views)
+## 2026-12-06 â€” Front end implemented (modules, transport, feed, views)
 
 Built by an orchestrator with implementer subagents on disjoint files, merged into `gui` one
 module at a time; an independent verifier (which had not seen the code) checked store, derive,
