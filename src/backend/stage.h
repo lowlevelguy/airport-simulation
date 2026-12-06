@@ -53,7 +53,8 @@ typedef struct {
 
 typedef enum {
 	ROUTER_STATUS_OK,
-	ROUTER_STATUS_LANES_FULL
+	ROUTER_STATUS_LANES_FULL,
+	ROUTER_STATUS_INVALID
 } router_status_e;
 
 typedef struct stage {
@@ -68,7 +69,8 @@ typedef struct stage {
 	 * @param passenger: pointer to the passenger to route
 	 * @param params: pointer to routing parameters; keep NULL for default
 	 *
-	 * @return ROUTER_STATUS_OK on success, ROUTER_STATUS_LANES_FULL if all lanes are full.
+	 * @return ROUTER_STATUS_OK on success, ROUTER_STATUS_LANES_FULL if all lanes are full,
+	 *         ROUTER_STATUS_INVALID if the passenger cannot be routed to this stage.
 	 */
 	router_status_e (*router)(struct stage* stage, const passenger_t* passenger,
 			const router_params_t* params);

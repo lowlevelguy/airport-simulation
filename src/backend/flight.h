@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "clock.h"
@@ -9,11 +10,13 @@
 
 /* Types -----------------------------------------------------------------------------------------*/
 #define FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT		(4u)
+#define FLIGHT_GATE_SLOT_UNASSIGNED					UINT8_MAX
 
-typedef struct {
+typedef struct flight {
 	uint8_t id;
 	uint8_t registrations_count;
 	tick_t departure_time;
+	uint8_t gate_slot;
 	random_generator_t random_generator;
 	gate_waiting_area_t gate_waiting_area;
 } flight_t;
@@ -35,7 +38,23 @@ void flight_init(flight_t* flight, uint8_t id, uint8_t registrations_count,
 		tick_t departure_time, uint32_t random_seed);
 
 /**
+ * @brief Reserves an available gate slot for an unassigned flight.
+ *
+ * @return true if the slot was reserved, false if it is out of range or already assigned
+ */
+bool flight_assign_gate_slot(flight_t* flight, uint8_t gate_slot);
+
+/**
+ * @brief Releases a flight's gate slot after all flight work has drained.
+ *
+ * @warning The caller must ensure that no thread or queued passenger still uses the slot.
+ */
+void flight_release_gate_slot(flight_t* flight);
+
+/**
  * @brief Deinitialises a flight's gate waiting area.
+ *
+ * Deinitialisation also releases an assigned gate slot.
  *
  * @param flight: flight whose gate waiting area should be deinitialised
  *

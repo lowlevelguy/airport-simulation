@@ -80,6 +80,29 @@ void test_flight_init_clears_gate_waiting_area(void) {
 }
 
 /**
+ * @brief Allows one valid gate slot assignment and release for a flight.
+ */
+void test_flight_gate_slot_assignment_lifecycle(void) {
+	flight_t other_flight;
+	flight_init(&flight, 7u, 1u, 123u, 17u);
+	flight_init(&other_flight, 8u, 1u, 456u, 18u);
+
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GATE_SLOT_UNASSIGNED, flight.gate_slot);
+	TEST_ASSERT_TRUE(flight_assign_gate_slot(&flight, 2u));
+	TEST_ASSERT_EQUAL_UINT8(2u, flight.gate_slot);
+	TEST_ASSERT_FALSE(flight_assign_gate_slot(&flight, 1u));
+	TEST_ASSERT_FALSE(flight_assign_gate_slot(&flight,
+			(uint8_t)FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT));
+	TEST_ASSERT_FALSE(flight_assign_gate_slot(&other_flight, 2u));
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GATE_SLOT_UNASSIGNED, other_flight.gate_slot);
+	flight_release_gate_slot(&flight);
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GATE_SLOT_UNASSIGNED, flight.gate_slot);
+	TEST_ASSERT_TRUE(flight_assign_gate_slot(&flight, 1u));
+	flight_deinit(&flight);
+	flight_deinit(&other_flight);
+}
+
+/**
  * @brief Verifies concurrent additions preserve every accepted passenger exactly once.
  */
 void test_gate_waiting_area_concurrent_additions(void) {
@@ -194,6 +217,7 @@ void tearDown(void) {
 int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_flight_init_clears_gate_waiting_area);
+	RUN_TEST(test_flight_gate_slot_assignment_lifecycle);
 	RUN_TEST(test_gate_waiting_area_concurrent_additions);
 	RUN_TEST(test_gate_waiting_area_add_reports_full_without_overwriting);
 	return UNITY_END();

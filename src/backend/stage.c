@@ -189,6 +189,25 @@ STATIC router_status_e router_policy_least_expected_serving_time_lane(stage_t* s
 }
 
 /**
+ * @brief Routes a passenger to the gate lane assigned to its flight.
+ */
+STATIC router_status_e router_policy_gate_slot(stage_t* stage,
+		const passenger_t* passenger, const router_params_t* params) {
+	assert(stage != NULL);
+	assert(passenger != NULL);
+
+	if ((params != NULL) || (passenger->flight == NULL)
+			|| (passenger->flight->gate_slot >= stage->lane_count)) {
+		return ROUTER_STATUS_INVALID;
+	}
+
+	if (lane_push(&stage->lanes[passenger->flight->gate_slot], passenger) == QUEUE_STATUS_OK) {
+		return ROUTER_STATUS_OK;
+	}
+	return ROUTER_STATUS_LANES_FULL;
+}
+
+/**
  * @brief Waits for a passenger, then pops its pointer under the lane mutex.
  *
  * @return true if a passenger was taken, false if shutdown was requested on an empty lane
@@ -216,11 +235,20 @@ STATIC bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
  * @brief Routes a completed passenger to @p next, waiting out full stages.
  */
 STATIC void lane_forward_passenger(stage_t* next, passenger_t* passenger) {
-	while (next->router(next, passenger, NULL) == ROUTER_STATUS_LANES_FULL) {
+	router_status_e route_status;
+	do {
+		route_status = next->router(next, passenger, NULL);
+		if (route_status != ROUTER_STATUS_LANES_FULL) {
+			break;
+		}
 		clock_status_e status = clock_set_alarm(1u);
 		assert(status == CLOCK_STATUS_OK);
 		//silences the unused variable warning
 		(void)status;
+	} while (true);
+
+	if (route_status != ROUTER_STATUS_OK) {
+		abort();
 	}
 }
 
@@ -439,7 +467,7 @@ stage_t check_in_stage = {
 }, gate_stage = {
 	.lanes = gate_lanes,
 	.lane_count = STAGE_GATE_LANE_COUNT,
-	.router = router_policy_least_populated_lane,
+	.router = router_policy_gate_slot,
 };
 
 

@@ -252,6 +252,7 @@ add_cmock_test(
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
 		${CMAKE_SOURCE_DIR}/src/backend/stage.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/gate_waiting_area.c
 	MOCKS
