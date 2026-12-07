@@ -45,13 +45,32 @@ and every flight reported in the CSV event log (a second run is rejected), a wor
 be created is reported as a thread error, and a clock that refuses the driver's alarm is reported
 as a clock error. The fake clock is guarded by a mutex
 instead of C11 atomics: helgrind cannot model the atomics and reported the concurrent access of
-the stage workers as a data race. `tests/telemetry/test_telemetry.c` now announces its flight
-explicitly, since `flight_init` no longer does, and covers the new rule that the observations of
-a closed flight's passengers are ignored while an untracked passenger of a live flight is still
-an error.
+the stage workers as a data race. The integration test also checks that every flight starts no
+earlier than its T-180 opening, that a reused lane group's predecessor is closed in the CSV
+before its successor is created, and that one passenger has a complete CSV trace from creation
+to a terminal event. Separate cases inject a worker clock failure, a runtime-init failure and a
+worker-creation failure after a flight has started, checking that the started flight is joined.
+`tests/telemetry/test_telemetry.c` now announces its flight explicitly, since `flight_init` no
+longer does, and covers the new rule that the observations of a closed flight's passengers are
+ignored while an untracked passenger of a live flight is still an error.
 
-Debug/asan/tsan/valgrind/helgrind all 21/21, the new test stable over 350 native runs, the
+Debug/asan/tsan/valgrind/helgrind all 21/21, the new test stable over 550 native runs, the
 strict `-Werror` module compile clean and `git diff --check` clean.
+
+**Real-clock and GUI integration test.** Added `tests/flight/test_realtime_gui.c` and its target:
+it runs the driver with the real clock thread and a real telemetry sender over a bound UNIX
+datagram socket, then decodes every received datagram, checks that update/snapshot packets
+arrive with no malformed ones, and checks the CSV event log for one flight created and finished.
+The flight is scheduled with a horizon that forces a departure just after its check-in opening,
+and the clock multiplier is overridden to 8000 (20x faster than the default) so the test runs in
+under three seconds; `REALTIME_TO_SIMULATION_MULTIPLIER` in `clock.h` is now guarded so a target
+can override it. The telemetry snapshot and heartbeat periods are long, so the sender only
+wakes for events: helgrind flags the glibc condition-variable wake on a timed wait as a
+"dubious" broadcast, which is a false positive in glibc's internal condvar code, and the test
+does not need periodic packets.
+
+All five presets (debug, asan, tsan, valgrind, helgrind) pass 22/22, and the new test passed 30
+repeated native runs.
 
 Left for later: the application entry point that calls the driver (the CMake file still defines
 no executable), and a production teardown path for the stages.

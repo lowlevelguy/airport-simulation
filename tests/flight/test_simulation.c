@@ -10,7 +10,10 @@
 #include "flight.h"
 #include "flight_generator.h"
 #include "flight_runtime.h"
+#include "passenger_generator.h"
 #include "simulation.h"
+#include "stages/check_in.h"
+#include "stages/stage.h"
 #include "stages/stages.h"
 #include "telemetry.h"
 
@@ -23,6 +26,7 @@
 
 /* Private variables -----------------------------------------------------------------------------*/
 /* Exported by simulation.c under BUILD_TESTING only. */
+extern flight_t simulation_flights[SIMULATION_MAX_FLIGHTS];
 extern flight_runtime_t simulation_runtimes[SIMULATION_MAX_FLIGHTS];
 extern bool simulation_ran;
 
@@ -30,27 +34,44 @@ extern bool simulation_ran;
 static pthread_mutex_t fake_clock_mutex = PTHREAD_MUTEX_INITIALIZER;
 static tick_t fake_tick;
 static uint8_t pthread_create_calls;
-static bool fail_pthread_create_on;
+static uint8_t fail_pthread_create_on;
 static bool fail_driver_alarm;
+static bool fail_worker_alarm;
+static bool fail_generator_init;
+static bool collecting_stage_threads;
+static bool record_activations;
+static pthread_t stage_threads[64];
+static uint8_t stage_thread_count;
+static tick_t worker_frozen_tick;
 static pthread_t main_thread;
+static tick_t driver_deadlines[SIMULATION_MAX_FLIGHTS];
+static uint8_t driver_deadline_count;
 static flight_generator_config_t config;
 
 
 /* External functions ---------------------------------------------------------------------------*/
+static bool caller_is_stage_server(void);
+
 clock_status_e clock_set_alarm(tick_t duration) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
+	if ((fail_worker_alarm == true) && (pthread_equal(pthread_self(), main_thread) == 0)
+			&& (caller_is_stage_server() == false)) {
+		fail_worker_alarm = false;
+		(void)pthread_mutex_unlock(&fake_clock_mutex);
+		return CLOCK_STATUS_ALARMS_FULL;
+	}
 	fake_tick = (tick_t)(fake_tick + duration);
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return CLOCK_STATUS_OK;
 }
 
 clock_status_e clock_set_alarm_until(tick_t deadline) {
+	(void)pthread_mutex_lock(&fake_clock_mutex);
 	// Only the driver waits for the clock from the main thread, so this fails the driver alone.
 	if ((fail_driver_alarm == true) && (pthread_equal(pthread_self(), main_thread) != 0)) {
+		(void)pthread_mutex_unlock(&fake_clock_mutex);
 		return CLOCK_STATUS_ALARMS_FULL;
 	}
-
-	(void)pthread_mutex_lock(&fake_clock_mutex);
 	if (deadline > fake_tick) {
 		fake_tick = deadline;
 	}
@@ -60,7 +81,12 @@ clock_status_e clock_set_alarm_until(tick_t deadline) {
 
 tick_t clock_get_tick_count(void) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
-	const tick_t now = fake_tick;
+	tick_t now = fake_tick;
+	if ((fail_worker_alarm == true) && (pthread_equal(pthread_self(), main_thread) == 0)
+			&& (caller_is_stage_server() == false)) {
+		// Keep the flight worker's view fixed so it must ask the clock for an alarm.
+		now = worker_frozen_tick;
+	}
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return now;
 }
@@ -79,16 +105,99 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attributes,
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	const uint8_t call = (uint8_t)(pthread_create_calls + 1u);
 	pthread_create_calls = call;
+	const bool collect = collecting_stage_threads;
+	if ((record_activations == true) && ((call % 3u) == 1u)
+			&& (driver_deadline_count < SIMULATION_MAX_FLIGHTS)) {
+		// Each flight creates a timeline, a passenger generator and a gate feeder, in that order.
+		driver_deadlines[driver_deadline_count] = fake_tick;
+		driver_deadline_count++;
+	}
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 
 	if ((fail_pthread_create_on != 0u) && (call == fail_pthread_create_on)) {
 		return EAGAIN;
 	}
-	return __real_pthread_create(thread, attributes, start_routine, params);
+	const int status = __real_pthread_create(thread, attributes, start_routine, params);
+	if ((status == 0) && (collect == true)
+			&& (stage_thread_count < (uint8_t)(sizeof(stage_threads) / sizeof(stage_threads[0])))) {
+		(void)pthread_mutex_lock(&fake_clock_mutex);
+		stage_threads[stage_thread_count] = *thread;
+		stage_thread_count++;
+		(void)pthread_mutex_unlock(&fake_clock_mutex);
+	}
+	return status;
+}
+
+/**
+ * @brief Real passenger generator initialiser used by the controlled failure wrapper.
+ */
+passenger_generator_status_e __real_passenger_generator_init(passenger_generator_t* generator,
+		flight_t* flight, passenger_t* passengers, stage_t* check_in_target);
+
+/**
+ * @brief Allows the runtime's initialisation failure to be injected.
+ */
+passenger_generator_status_e __wrap_passenger_generator_init(passenger_generator_t* generator,
+		flight_t* flight, passenger_t* passengers, stage_t* check_in_target) {
+	if (fail_generator_init == true) {
+		return PASSENGER_GENERATOR_STATUS_INVALID;
+	}
+	return __real_passenger_generator_init(generator, flight, passengers, check_in_target);
 }
 
 
 /* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Reports whether the calling thread is one of the shared stage servers.
+ */
+static bool caller_is_stage_server(void) {
+	for (uint8_t i = 0u; i < stage_thread_count; i++) {
+		if (pthread_equal(pthread_self(), stage_threads[i]) != 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * @brief Sets the injected failure and trace flags while holding the fake clock mutex.
+ *
+ * @param driver: whether the driver's alarm must fail
+ * @param worker: whether a flight worker's alarm must fail
+ * @param init: whether the passenger generator's initialisation must fail
+ * @param collect: whether new threads are stage servers to remember
+ * @param trace: whether new threads are flight workers whose start tick to record
+ */
+static void set_injections(bool driver, bool worker, bool init, bool collect, bool trace) {
+	(void)pthread_mutex_lock(&fake_clock_mutex);
+	fail_driver_alarm = driver;
+	fail_worker_alarm = worker;
+	fail_generator_init = init;
+	collecting_stage_threads = collect;
+	record_activations = trace;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+}
+
+/**
+ * @brief Sets the worker-creation call that must fail, zero for none.
+ *
+ * @param call: one-based worker-creation call to fail
+ */
+static void set_create_failure(uint8_t call) {
+	(void)pthread_mutex_lock(&fake_clock_mutex);
+	fail_pthread_create_on = call;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+}
+
+/**
+ * @brief Resets the worker-creation count after the stage servers are up.
+ */
+static void reset_pthread_create_calls(void) {
+	(void)pthread_mutex_lock(&fake_clock_mutex);
+	pthread_create_calls = 0u;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+}
+
 /**
  * @brief Counts the rows of @p path whose event type is @p event_type.
  *
@@ -114,6 +223,113 @@ static int count_log_events(const char* path, const char* event_type) {
 
 	(void)fclose(file);
 	return count;
+}
+
+/**
+ * @brief Finds the first row of @p path containing @p needle.
+ *
+ * @param path: event log path
+ * @param needle: substring to look for
+ *
+ * @return the one-based row number, or -1 if there is no match or the log cannot be read
+ */
+static int find_log_line(const char* path, const char* needle) {
+	FILE* file = fopen(path, "r");
+	if (file == NULL) {
+		return -1;
+	}
+
+	char line[256];
+	int line_number = 0;
+
+	while (fgets(line, (int)sizeof(line), file) != NULL) {
+		line_number++;
+		if (strstr(line, needle) != NULL) {
+			(void)fclose(file);
+			return line_number;
+		}
+	}
+
+	(void)fclose(file);
+	return -1;
+}
+
+/**
+ * @brief Finds a flight-level event row, which has no passenger identifier.
+ *
+ * @param path: event log path
+ * @param event_type: event type to find
+ * @param flight_id: flight identifier to find
+ *
+ * @return the one-based row number, or -1 if there is no match
+ */
+static int find_flight_event_line(const char* path, const char* event_type, uint8_t flight_id) {
+	char needle[64];
+
+	(void)snprintf(needle, sizeof(needle), ",%s,,%u,", event_type, (unsigned)flight_id);
+	return find_log_line(path, needle);
+}
+
+/**
+ * @brief Finds a passenger-level event row.
+ *
+ * @param path: event log path
+ * @param event_type: event type to find
+ * @param passenger_id: passenger identifier to find
+ *
+ * @return the one-based row number, or -1 if there is no match
+ */
+static int find_passenger_event_line(const char* path, const char* event_type,
+		uint16_t passenger_id) {
+	char needle[64];
+
+	(void)snprintf(needle, sizeof(needle), ",%s,%u,", event_type, (unsigned)passenger_id);
+	return find_log_line(path, needle);
+}
+
+/**
+ * @brief Finds a passenger with a terminal event, and that event's type.
+ *
+ * @param path: event log path
+ * @param passenger_id: destination for the passenger identifier
+ * @param event_type: destination for the terminal event's type
+ *
+ * @return @c true if such a passenger was found, @c false otherwise
+ */
+static bool find_terminal_passenger(const char* path, uint16_t* passenger_id,
+		const char** event_type) {
+	FILE* file = fopen(path, "r");
+	if (file == NULL) {
+		return false;
+	}
+
+	char line[256];
+
+	while (fgets(line, (int)sizeof(line), file) != NULL) {
+		unsigned tick = 0u;
+		unsigned id = 0u;
+		unsigned flight = 0u;
+		char type[32];
+
+		if (sscanf(line, "%u,%31[^,],%u,%u,", &tick, type, &id, &flight) != 4) {
+			continue;
+		}
+		if (strcmp(type, "boarded") == 0) {
+			*event_type = "boarded";
+		} else if (strcmp(type, "missed_at_gate") == 0) {
+			*event_type = "missed_at_gate";
+		} else if (strcmp(type, "missed_at_check_in") == 0) {
+			*event_type = "missed_at_check_in";
+		} else {
+			continue;
+		}
+		*passenger_id = (uint16_t)id;
+		(void)fclose(file);
+		return true;
+	}
+
+	(void)fclose(file);
+	return false;
 }
 
 
@@ -162,11 +378,12 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_init(&telemetry));
 
 	stages_init();
-	if (TEST_PROTECT()) {
-		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_OK, simulation_run(&config));
-		// The stage servers may still hold pointers into the run's storage: no second run.
-		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
-	}
+	reset_pthread_create_calls();
+	set_injections(false, false, false, false, true);
+	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_OK, simulation_run(&config));
+	// The stage servers may still hold pointers into the run's storage: no second run.
+	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
+	set_injections(false, false, false, false, false);
 	stages_deinit();
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_deinit());
 
@@ -179,6 +396,44 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 		count_log_events(TEST_EVENT_LOG, "flight_created"));
 	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT,
 		count_log_events(TEST_EVENT_LOG, "flight_finished"));
+
+	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT, (int)driver_deadline_count);
+	for (uint8_t i = 0u; i < config.flight_count; i++) {
+		const tick_t activation = (tick_t)(simulation_flights[i].departure_time
+			- (tick_t)STAGE_CHECK_IN_OPENS_T_MINUS_TICKS);
+		// A previous flight's gate feeder may have advanced the clock past this opening.
+		TEST_ASSERT_TRUE(driver_deadlines[i] >= activation);
+	}
+
+	for (uint8_t i = 0u; i < config.flight_count; i++) {
+		for (uint8_t j = 0u; j < i; j++) {
+			if (simulation_flights[i].lane_group_idx != simulation_flights[j].lane_group_idx) {
+				continue;
+			}
+			const int previous_end = find_flight_event_line(TEST_EVENT_LOG, "flight_finished",
+				simulation_flights[j].id);
+			const int next_start = find_flight_event_line(TEST_EVENT_LOG, "flight_created",
+				simulation_flights[i].id);
+			TEST_ASSERT_TRUE(previous_end > 0);
+			TEST_ASSERT_TRUE(next_start > 0);
+			TEST_ASSERT_TRUE(previous_end < next_start);
+		}
+	}
+
+	uint16_t passenger_id = 0u;
+	const char* terminal = NULL;
+	TEST_ASSERT_TRUE(find_terminal_passenger(TEST_EVENT_LOG, &passenger_id, &terminal));
+	const int created = find_passenger_event_line(TEST_EVENT_LOG, "passenger_created",
+		passenger_id);
+	const int entered = find_passenger_event_line(TEST_EVENT_LOG, "stage_entry", passenger_id);
+	const int finished = find_passenger_event_line(TEST_EVENT_LOG, terminal, passenger_id);
+	TEST_ASSERT_TRUE(created > 0);
+	TEST_ASSERT_TRUE(finished > created);
+	if (strcmp(terminal, "missed_at_check_in") != 0) {
+		TEST_ASSERT_TRUE(entered > created);
+		TEST_ASSERT_TRUE(finished > entered);
+	}
+
 	TEST_ASSERT_EQUAL_INT(0, remove(TEST_EVENT_LOG));
 }
 
@@ -189,14 +444,30 @@ void test_run_reports_a_thread_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
-	(void)pthread_mutex_lock(&fake_clock_mutex);
-	pthread_create_calls = 0u;
-	(void)pthread_mutex_unlock(&fake_clock_mutex);
-	fail_pthread_create_on = 1u;	// the first worker after the stages are up: the flight timeline
+	reset_pthread_create_calls();
+	set_create_failure(1u);	// the first worker after the stages are up: the flight timeline
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_THREAD_ERROR, simulation_run(&config));
 	}
-	fail_pthread_create_on = 0u;
+	set_create_failure(0u);
+	stages_deinit();
+}
+
+/**
+ * @brief A failure after a flight has started still joins that flight before returning.
+ */
+void test_run_joins_a_started_flight_on_error(void) {
+	config.flight_count = 2u;
+
+	stages_init();
+	reset_pthread_create_calls();
+	set_create_failure(4u);	// 1-3 belong to the first flight, 4 is the second timeline
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_THREAD_ERROR, simulation_run(&config));
+		TEST_ASSERT_TRUE(simulation_runtimes[0].started == false);
+		TEST_ASSERT_TRUE(simulation_runtimes[0].finished == true);
+	}
+	set_create_failure(0u);
 	stages_deinit();
 }
 
@@ -206,13 +477,49 @@ void test_run_reports_a_thread_error(void) {
 void test_run_reports_a_clock_error(void) {
 	config.flight_count = 4u;
 
-	fail_driver_alarm = true;
+	set_injections(true, false, false, false, false);
 	stages_init();
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
 	stages_deinit();
-	fail_driver_alarm = false;
+	set_injections(false, false, false, false, false);
+}
+
+/**
+ * @brief A clock that refuses a flight worker's alarm is reported as a clock error.
+ */
+void test_run_reports_a_worker_clock_error(void) {
+	config.flight_count = 2u;
+
+	set_injections(false, false, false, true, false);
+	stages_init();
+	set_injections(false, false, false, false, false);
+	const tick_t frozen = clock_get_tick_count();
+	(void)pthread_mutex_lock(&fake_clock_mutex);
+	worker_frozen_tick = frozen;
+	fail_worker_alarm = true;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
+	}
+	set_injections(false, false, false, false, false);
+	stages_deinit();
+}
+
+/**
+ * @brief A flight whose runtime cannot be initialised is reported as invalid.
+ */
+void test_run_reports_an_init_error(void) {
+	config.flight_count = 2u;
+
+	stages_init();
+	set_injections(false, false, true, false, false);
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
+	}
+	set_injections(false, false, false, false, false);
+	stages_deinit();
 }
 
 
@@ -221,9 +528,11 @@ void setUp(void) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	fake_tick = 0u;
 	pthread_create_calls = 0u;
-	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	driver_deadline_count = 0u;
 	fail_pthread_create_on = 0u;
-	fail_driver_alarm = false;
+	stage_thread_count = 0u;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	set_injections(false, false, false, false, false);
 	main_thread = pthread_self();
 	// Each test gets its own run; production only ever runs the simulation once.
 	simulation_ran = false;
@@ -241,7 +550,10 @@ int main(void) {
 	RUN_TEST(test_run_rejects_an_impossible_schedule);
 	RUN_TEST(test_run_runs_the_schedule_and_reports_every_flight);
 	RUN_TEST(test_run_reports_a_thread_error);
+	RUN_TEST(test_run_joins_a_started_flight_on_error);
 	RUN_TEST(test_run_reports_a_clock_error);
+	RUN_TEST(test_run_reports_a_worker_clock_error);
+	RUN_TEST(test_run_reports_an_init_error);
 
 	return UNITY_END();
 }

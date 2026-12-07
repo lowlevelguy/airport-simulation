@@ -446,6 +446,36 @@ add_cmock_test(
 		m
 	LINK_OPTIONS
 		-Wl,--wrap=pthread_create
+		-Wl,--wrap=passenger_generator_init
+)
+
+# Runs the driver against the real clock thread and a real telemetry datagram receiver. The
+# multiplier keeps the six-hour-horizon flight short enough for a unit test.
+add_cmock_test(
+	NAME test_realtime_gui
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_realtime_gui.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+		REALTIME_TO_SIMULATION_MULTIPLIER=8000
+	LIBS
+		Threads::Threads
+		m
 )
 
 add_cmock_test(
