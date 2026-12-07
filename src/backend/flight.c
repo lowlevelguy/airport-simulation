@@ -2,7 +2,6 @@
 #include <stddef.h>
 
 #include "flight.h"
-#include "telemetry.h"
 
 
 /* Public functions ------------------------------------------------------------------------------*/
@@ -16,5 +15,4 @@ void flight_init(flight_t* flight, uint8_t id, uint8_t group_index,
 	flight->lane_group_idx = group_index;
 	flight->registrations_count = registrations_count;
 	flight->departure_time = departure_time;
-	telemetry_require_ok(telemetry_flight_created(flight), "flight creation");
 }

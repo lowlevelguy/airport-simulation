@@ -170,6 +170,19 @@ static int32_t telemetry_find_passenger_locked(uint16_t passenger_id) {
 }
 
 /**
+ * @brief Reports whether @p flight_id was reported to telemetry and has closed since.
+ *
+ * @param flight_id: identifier of the flight to look for
+ *
+ * @return @c true if the flight was reported and is no longer live, so its passengers were
+ * released and are no longer tracked
+ */
+static bool telemetry_flight_closed_locked(uint8_t flight_id) {
+	return (flight_id_seen[flight_id] == true)
+		&& (telemetry_find_flight_locked(flight_id) < 0);
+}
+
+/**
  * @brief Finds an unused passenger record while holding the lock.
  */
 static int32_t telemetry_free_passenger_locked(void) {
@@ -696,7 +709,18 @@ telemetry_status_e telemetry_passenger_moved(const passenger_t* passenger,
 		return TELEMETRY_STATUS_INVALID;
 	}
 	int32_t index = telemetry_find_passenger_locked(passenger->id);
-	if ((index < 0) || (passengers[index].flight_id != passenger->flight->id)) {
+	if (index < 0) {
+		if (telemetry_flight_closed_locked(passenger->flight->id) == true) {
+			// The flight closed and released its passengers: there is nothing left to observe.
+			LOG_DEBUG("passenger %u of closed flight %u is no longer tracked, ignoring its move",
+				(unsigned)passenger->id, (unsigned)passenger->flight->id);
+			pthread_mutex_unlock(&telemetry_mutex);
+			return TELEMETRY_STATUS_OK;
+		}
+		pthread_mutex_unlock(&telemetry_mutex);
+		return TELEMETRY_STATUS_STATE_ERROR;
+	}
+	if (passengers[index].flight_id != passenger->flight->id) {
 		pthread_mutex_unlock(&telemetry_mutex);
 		return TELEMETRY_STATUS_STATE_ERROR;
 	}
@@ -750,7 +774,18 @@ telemetry_status_e telemetry_passenger_removed(const passenger_t* passenger,
 		return TELEMETRY_STATUS_INVALID;
 	}
 	int32_t index = telemetry_find_passenger_locked(passenger->id);
-	if ((index < 0) || (passengers[index].flight_id != passenger->flight->id)) {
+	if (index < 0) {
+		if (telemetry_flight_closed_locked(passenger->flight->id) == true) {
+			// The flight closed and released its passengers: there is nothing left to observe.
+			LOG_DEBUG("passenger %u of closed flight %u is no longer tracked, ignoring its removal",
+				(unsigned)passenger->id, (unsigned)passenger->flight->id);
+			pthread_mutex_unlock(&telemetry_mutex);
+			return TELEMETRY_STATUS_OK;
+		}
+		pthread_mutex_unlock(&telemetry_mutex);
+		return TELEMETRY_STATUS_STATE_ERROR;
+	}
+	if (passengers[index].flight_id != passenger->flight->id) {
 		pthread_mutex_unlock(&telemetry_mutex);
 		return TELEMETRY_STATUS_STATE_ERROR;
 	}
