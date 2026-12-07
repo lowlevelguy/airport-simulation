@@ -330,3 +330,31 @@ Known limitation to state in the log when step 5 lands: actual on-block/takeoff 
 scheduled ones under runway/taxi queueing (that drift is the simulation working), and flights
 pushed at the same tick enter a FIFO in thread-scheduling order, as with the global generator's
 draws (SDD-10).
+
+## 9. Handoff to the arrival-passenger track
+
+The interface this track publishes, frozen at step 1 and unchanged since:
+
+- **Header:** `src/backend/aircraft.h`. Pop side: `aircraft_on_block_next(on_block_event_t*)`
+  (non-blocking; `false` when empty) with
+  `on_block_event_t { uint8_t flight_id; uint8_t lane_group; tick_t tick; }`. The event is
+  published when taxi-in completes — the aircraft is parked at `lane_group` — and `tick` is that
+  actual completion tick, identical to the `on_block` CSV row's timestamp. Order is schedule
+  order: the single landing runway and single taxi-in server preserve feeder push order.
+- **Stub:** under `BUILD_TESTING`, `aircraft_on_block_push()` writes events directly, so this
+  track's tests can run against the real header with no aircraft threads involved (call
+  `aircraft_init()` first, as the app does).
+- **IDs and records:** arrival flight identifiers start at 128
+  (`FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET`); the generated arrival `flight_t` records carry the
+  scheduled landing tick in `departure_time`, their deplaning gate in `lane_group_idx` and the
+  generated passenger count in `registrations_count`. The on-block event alone does not carry
+  the count: at integration the consumer will need a lookup from flight identifier to that
+  record (a small accessor to agree then — this track deliberately did not invent one with no
+  consumer). Until then, stub tests should draw their own counts, as the arrival-passenger
+  draft already envisages.
+- **Lifecycle at integration:** `aircraft_init()` and `aircraft_stages_init()` run before
+  `simulation_run()` (see `main.c`); `aircraft_stages_deinit()` drains both aircraft paths
+  after it. The queue is static storage, so events remain poppable after the run; a live
+  consumer thread should still drain concurrently to keep the 8-deep FIFO from filling.
+- **CSV:** arrival rows are `landing`, `taxi_in`, `on_block` under the arrival identifier;
+  departure aircraft rows are `taxi_out`, `takeoff` under the departure identifier.

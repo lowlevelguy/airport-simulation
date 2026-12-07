@@ -537,6 +537,9 @@ add_cmock_test(
 		Threads::Threads
 		m
 )
+# Real-clock pacing plus every stage and aircraft thread under Helgrind's lockstep scheduling
+# brings this test close to the default timeout; give it room (it is ~6 s uninstrumented).
+set_tests_properties(test_realtime_gui PROPERTIES TIMEOUT 240)
 
 add_cmock_test(
 	NAME test_deadlines

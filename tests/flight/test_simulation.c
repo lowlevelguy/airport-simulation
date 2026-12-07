@@ -643,7 +643,9 @@ void test_run_reports_a_worker_clock_error(void) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
 	track_worker_alarm = false;
+	(void)pthread_mutex_lock(&fake_clock_mutex);
 	fail_generator_alarm = false;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	aircraft_stages_deinit();
 	stages_deinit();
 }
@@ -680,7 +682,9 @@ void test_run_reports_a_feeder_clock_error(void) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
 	track_feeder_alarm = false;
+	(void)pthread_mutex_lock(&fake_clock_mutex);
 	fail_feeder_alarm = false;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	aircraft_stages_deinit();
 	stages_deinit();
 }

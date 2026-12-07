@@ -4,6 +4,21 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft track step 6: app run and full preset verification
+
+Fast-clock (8000×) app run exits 0; the CSV carries all five aircraft event types at the
+expected counts (8 each at the defaults), landing→taxi-in→on-block tick order per arrival and
+taxi-out→takeoff per departure, taxi-out at T (off-block) after gate close, and
+`tools/metrics.py --csv` exits 0. One observation: with coincident late departures the
+single taxi-out server backlogged past the 16-bit tick wrap (65536) during drain — CSV row
+order stays correct, timestamps wrap, the pre-existing SAD-06 window limitation. Full preset
+suite passes 34/34 on debug, asan, tsan and valgrind (memcheck); helgrind initially flagged a
+race in `test_simulation`'s own flag resets (now under the fake-clock mutex) and
+`test_realtime_gui` sat at 59 s against its 60 s timeout under Helgrind (now 240 s for that
+target) — after both fixes helgrind is 34/34 clean too. Handoff to the arrival-passenger
+track is §9 of `docs/iteration-2/aircraft.md`; the one integration-time gap flagged there is
+a flight-id → arrival-record lookup for the generated passenger count.
+
 ## 2026-12-07 — aircraft implementation steps 1–4 landed
 
 Step 1: on-block FIFO contract in `src/backend/aircraft.[ch]` plus the five aircraft event-log
@@ -21,8 +36,8 @@ comparison dropped (feeder deadline jumps make the shared fake tick meaningless 
 creation; finished-before-created row ordering still asserted). The fake clock wraps during a
 full run, so tick-order assertions use CSV row order; taxi-out-at-T timing is for the real
 clock (step 6). Verification so far: warning-free debug 34/34, `test_simulation` 50/50 repeat
-runs, TSan clean on simulation/aircraft/realtime tests. Remaining: step 6 app run + full
-preset suite (asan/valgrind/helgrind) and the handoff note to the arrival-passenger track.
+runs, TSan clean on simulation/aircraft/realtime tests. Step 6 app run, full preset suite and
+handoff note completed afterwards (see the entry above).
 
 ## 2026-12-07 — aircraft plan decisions D2–D5 resolved
 
