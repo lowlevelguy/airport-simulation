@@ -43,9 +43,25 @@ anim and layout and found 8 bugs, all fixed with regression tests.
   produces an unknown-flight passenger, a heartbeat-only tail. `airport_gui --scene --at MS`
   runs the same scenario in-process at a fixed 20 ms frame for golden images.
 - **Protocol gaps** recorded in `docs/gui/protocol-gaps.md` (11 items); wire format unchanged.
-- **Blocked:** the C: drive filled up (WSL disk image 51.8 GB, partly from per-agent build
-  directories under `~/ab`), WSL stopped starting, and the integrated build of app + views,
-  the per-view goldens, the end-to-end test and the final verification are not done yet.
+- **Disk:** the C: drive filled up mid-run (WSL disk image 51.8 GB, partly from per-agent
+  build directories under `~/ab`) and WSL stopped; after the user freed space the run went on
+  with four fixed build directories sharing one raylib download.
+- **Integration:** `gui_derive_apply()` evaluates the missed rule at each datagram's own tick
+  (before an update, after any packet); without it the live run counted one missed passenger
+  fewer than the in-process run, because a frame can receive the deadline and the removal
+  together. The scenario announces flights 240 minutes ahead (gap 9). `--scene --at` draws only
+  its last second (every animation is shorter), so golden runs take about 2 s.
+- **Tests:** golden images of views 1-5 at the busy moment, a pinned inspector and the frozen
+  end of the run (`tests/gui/golden/scene_*.png`, `tests/gui/gui_golden.sh`, rewritten with
+  `SIM_GUI_UPDATE_GOLDEN=1`), and `gui_e2e` (`tests/gui/gui_e2e.sh`): `sim_feed` over the socket
+  to a headless `airport_gui --exit-when-lost`, whose state dump and last frame must equal the
+  in-process run's. `.gitattributes` keeps `*.sh` LF.
+- **Second verification** (views, HUD, app, transport, feed): no crash or sanitizer report,
+  malformed datagrams leave the model untouched; fixed: the check-in view's shared-group lookup,
+  stale banners (dropped once their event has passed), banners firing twice after a rewind
+  (high-water tick), the inspector's WAIT field, the bottom strip's latest event, Esc/Tab
+  clearing the selection, and the gate bays' parked noses. Recorded instead of changed: the
+  `SIM FEED` tag placement and the countdown labels (plan section 9).
 
 ---
 

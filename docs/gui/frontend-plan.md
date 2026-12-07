@@ -557,6 +557,17 @@ The implementation on the `gui` branch settled the open items below; the reasons
   clamp(4 ms/px, 140..250 ms); exit ghosts only from a lane head; a passenger first learnt from
   a snapshot snaps; a view switch snaps everyone. Cosmetic cycles key off the displayed tick.
 - **Synthetic feed:** `sim_feed` sends from a socket bound to the front end's path plus
-  `.simfeed`, which the front end shows as `SIM FEED`; the same scenario runs in-process with
+  `.simfeed`, which the front end shows as `SIM FEED`. Unlike 6.3, the pill keeps showing the
+  link state (`LIVE`, `STALLED`, `LOST`, which matter for the feed too) and the `SIM FEED` tag
+  takes the place of the speed tag under the clock (the feed does not run at `80x`). The same
+  scenario runs in-process with
   `airport_gui --scene` for deterministic golden images.
 - **Font** (4.6) is the mock-up's 5x7 bitmap font, accepted by pixel comparison with the mock-ups.
+- **Countdown labels** name the deadline they count to: on a flight card, `OPENS` is check-in
+  opening, `CHK` check-in closing and `GATE` gate closing; in a gate bay's header, `OPENS` is
+  boarding opening (the bay is about boarding). Each is "event in so many minutes".
+- **Controls:** `Esc` closes the help, then clears the selection (pin and highlight), then returns
+  to the map; `Tab` clears the selection if there is one, else cycles views `1`-`5`.
+- **Bottom strip** without hover or pin shows the latest banner text (`LAST: ...`).
+- **Gate bays** show a parked aircraft nose whenever a flight holds the gate, like the map's
+  stands (scenery; no aircraft state is claimed).
