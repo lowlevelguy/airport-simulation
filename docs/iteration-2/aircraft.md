@@ -388,7 +388,8 @@ Mapping (backend state → phase → drawn):
 | Arrival in landing-runway FIFO | `APPROACH` | Approach strip, queued for the runway |
 | Landing occupancy | `LANDING` | On the runway; `RWY BUSY` |
 | Taxi-in FIFO + service | `TAXI_IN` | Taxilane/connector |
-| On-block dwell; departure gate dwell | `AT_STAND` | At the stand |
+| On-block (arrival enters the gate) | `REMOVED` | Record ends, like a boarded passenger leaving the terminal: the arrival aircraft has no departure leg to wait for |
+| Departure gate dwell | `AT_STAND` | At the stand |
 | Pushback segment of taxi-out | `PUSHBACK` | Stand state word `PUSH` |
 | Taxi segment of taxi-out | `TAXI_OUT` | Taxilane |
 | Takeoff-runway FIFO queue | `HOLD` | Hold strip |
@@ -401,8 +402,8 @@ now written at the taxi segment start, not at pushback start. Tier 1 carries no 
 durations, so the frontend uses its designed stepped mode: durations are drawn inside the
 servers after phase entry, and a 4-byte element cannot also carry flight id + phase + a
 16-bit duration honestly. Interpolated timing (`AIRCRAFT_TIMING`) is a later backend
-restructure (draw-before-wait in the servers), not a wire tweak. Known artefact of the
-independent-paths model: an arrival aircraft stays `AT_STAND` for the rest of the run (there
-is no departure leg for it to leave on), so stands can show an arrival and a departure
-aircraft at once in the data; the airfield view, when built, will have to reckon with that
-or the integration step will.
+restructure (draw-before-wait in the servers), not a wire tweak — and nothing in the backend
+needs it: the draw-before-wait order exists only so the frontend can interpolate motion
+honestly instead of using stepped mode. An arrival aircraft is removed the moment it enters
+the gate (on-block publish), exactly as a boarded passenger is removed from the terminal: it
+has no departure leg to wait for, and its passengers deplane from the gate thereafter.

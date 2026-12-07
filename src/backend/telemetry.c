@@ -886,19 +886,28 @@ telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t airc
 	if (flight->id >= FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET) {
 		int32_t index = telemetry_find_aircraft_locked(flight->id);
 
-		if (index < 0) {
-			for (uint8_t i = 0u; (index < 0) && (i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX); i++) {
-				if (aircraft_arrivals[i].used == false) {
-					index = (int32_t)i;
+		if (aircraft_phase == GUI_AIRCRAFT_REMOVED) {
+			// Arrival aircraft leave the system at the gate: forget them so snapshots omit
+			// them (the update element below is the last word a live front end hears).
+			if (index >= 0) {
+				aircraft_arrivals[index].used = false;
+			}
+		} else {
+			if (index < 0) {
+				for (uint8_t i = 0u; (index < 0) && (i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX);
+						i++) {
+					if (aircraft_arrivals[i].used == false) {
+						index = (int32_t)i;
+					}
 				}
 			}
-		}
-		if (index >= 0) {
-			aircraft_arrivals[index] = (telemetry_aircraft_t){
-				.used = true,
-				.id = flight->id,
-				.aircraft_phase = aircraft_phase,
-			};
+			if (index >= 0) {
+				aircraft_arrivals[index] = (telemetry_aircraft_t){
+					.used = true,
+					.id = flight->id,
+					.aircraft_phase = aircraft_phase,
+				};
+			}
 		}
 	} else {
 		const int32_t index = telemetry_find_flight_locked(flight->id);

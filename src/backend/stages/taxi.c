@@ -36,7 +36,9 @@ static void* taxi_in_server(void* params) {
 		LOG_DEBUG("taxi-in served flight %u in %u ticks, publishing on-block",
 			(unsigned)flight->id, (unsigned)service);
 		aircraft_publish_on_block(flight);
-		aircraft_stage_report(flight, GUI_AIRCRAFT_AT_STAND);
+		// An arrival aircraft leaves the system as it enters the gate, like a boarded
+		// passenger leaves the terminal: there is no departure leg for it to wait for.
+		aircraft_stage_report(flight, GUI_AIRCRAFT_REMOVED);
 	}
 
 	return NULL;

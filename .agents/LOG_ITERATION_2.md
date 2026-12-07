@@ -4,6 +4,15 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — arrival aircraft are removed at gate entry
+
+Correction on review: an arrival aircraft no longer stays `AT_STAND` after on-block. Like a
+boarded passenger leaving the terminal, it leaves the system the moment it enters the gate
+(the taxi-in server reports `REMOVED` right after publishing on-block, and telemetry forgets
+the arrival entry so snapshots omit it). The draw-before-wait restructure stays deferred:
+nothing in the backend needs durations drawn before phase entry; that ordering would exist
+only for the frontend's interpolated motion, whose designed fallback is stepped mode.
+
 ## 2026-12-07 — aircraft wire protocol tier 1 (phases, capability, pushback split)
 
 D2's deferral is superseded: aircraft phases now go on the wire (`docs/iteration-2/aircraft.md`
