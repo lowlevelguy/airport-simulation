@@ -59,6 +59,46 @@ static ssize_t telemetry_test_receive(uint8_t* buffer, size_t capacity) {
 
 
 /* Tests -----------------------------------------------------------------------------------------*/
+/**
+ * @brief A closed flight releases its passengers: their late observations are ignored, but an
+ * observation of a passenger that was never tracked is still an error.
+ */
+void test_observations_of_a_closed_flight_are_ignored(void) {
+	telemetry_config_t config = {
+		.socket_path = socket_path,
+		.event_log_path = event_log_path,
+		.snapshot_period_ms = 1000u,
+		.heartbeat_period_ms = 100u,
+	};
+	flight_t flight;
+	passenger_t passenger;
+
+	TEST_ASSERT_TRUE(telemetry_test_open_receiver());
+	(void)remove(event_log_path);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_init(&config));
+
+	flight_init(&flight, 5u, 2u, 1u, 1200u);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
+	passenger_init(&passenger, 0x0221u, &flight);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_passenger_created(&passenger));
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_finished(&flight));
+
+	// The flight released its passengers, so their late observations are ignored.
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
+		telemetry_passenger_moved(&passenger, GUI_STAGE_CHECK_IN, 3u));
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
+		telemetry_passenger_removed(&passenger, EVENT_LOG_BOARDED));
+
+	// A passenger of a live flight that was never tracked is still an error.
+	flight_init(&flight, 6u, 3u, 1u, 1200u);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
+	passenger_init(&passenger, 0x0222u, &flight);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_STATE_ERROR,
+		telemetry_passenger_moved(&passenger, GUI_STAGE_CHECK_IN, 3u));
+
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_deinit());
+}
+
 void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	telemetry_config_t config = {
 		.socket_path = socket_path,
@@ -78,6 +118,7 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_init(&config));
 
 	flight_init(&flight, 3u, 1u, 1u, 1200u);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
 	passenger_init(&passenger, 0x0123u, &flight);
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_passenger_created(&passenger));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
@@ -138,6 +179,7 @@ void tearDown(void) {
 
 int main(void) {
 	UNITY_BEGIN();
+	RUN_TEST(test_observations_of_a_closed_flight_are_ignored);
 	RUN_TEST(test_sender_emits_snapshot_updates_and_csv_events);
 	return UNITY_END();
 }
