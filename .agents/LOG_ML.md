@@ -118,6 +118,34 @@ Known and kept, for later milestones:
   about 98 passenger-minutes per scenario, and 263 of 325 flights are best closed on time. Expect
   M3 methods to differ within noise unless many seeds are used.
 
+**First training runs** (default hyperparameters, one trial each, five learner seeds per method;
+all 60 runs succeeded in about two hours on 9 workers; outputs in `ml/runs/`, not committed).
+The gate runs were repeated after the gate fix above. Mean decision cost of the five learner
+seeds on the 200 validation seeds (passenger-minutes per scenario), the seeds the baselines were
+tuned on, so this is a progress check, not the M2/M3 result (those are on the test seeds):
+
+| Decision | Current | Best baseline | CEM (linear) | DQN | PPO | DP | Q-learning |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Check-in | 5679.3 | 5055.3 | 5559.7 ± 245.1 | 5869.6 ± 608.9 | **5036.9 ± 12.6** | | |
+| Passport | 3664.6 | 2242.7 | **2163.9 ± 13.0** | 2586.8 ± 112.8 | 2334.2 ± 43.8 | | |
+| Security | 2036.9 | 554.1 | 556.0 ± 0.2 | 555.1 ± 0.4 | 555.8 ± 0.3 | | |
+| Gate hold | 766.8 | 764.5 | **766.8 ± 0.0** | | | 772.0 ± 0.9 | 770.9 ± 1.4 |
+
+(± is the standard deviation across learner seeds; the gate's CEM is the linear-gate search.)
+
+- Passport: the linear policy found by CEM beats the tuned threshold by about 79 (3.5 %), with
+  little spread across seeds, in a minute of training. PPO is behind the threshold, DQN well
+  behind.
+- Check-in: PPO matches the best baseline (-18, within what the test-seed comparison must
+  settle); CEM and DQN are worse and DQN varies widely between seeds.
+- Security: every method lands on the baseline's one-or-two-lane rule, as the sanity check
+  expects.
+- Gate hold: the search converges to never holding; dynamic programming and Q-learning hold a
+  little and lose 4-5 passenger-minutes. Consistent with the M1 finding that holding is worth
+  little in this model.
+- DQN at default settings is the weakest staffing method and the slowest (40 min a run); it is
+  the first candidate for the hyperparameter trials of plan section 5 before the M2 report.
+
 ## 2026-12-07 — Plan revised: compare methods, runway parked
 
 Plan rewritten after the user's answers.
