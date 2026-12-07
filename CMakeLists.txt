@@ -72,6 +72,10 @@ if (CMAKE_C_COMPILER_ID STREQUAL "GNU")
 	)
 endif ()
 
+# ---- Front end --------------------------------------------------------------------
+# A separate executable that needs raylib, so it is opt-in.
+option(SIM_BUILD_GUI "Build the GUI front end (fetches raylib)" OFF)
+
 # ---- Targets ----------------------------------------------------------------------
 set(SIM_BACKEND_SOURCES
 	src/backend/main.c
@@ -103,4 +107,8 @@ target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads m)
 if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
+endif ()
+
+if (SIM_BUILD_GUI)
+	add_subdirectory(src/frontend)
 endif ()
