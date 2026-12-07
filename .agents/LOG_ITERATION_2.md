@@ -4,6 +4,21 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft plan decisions D2–D5 resolved
+
+Review confirmed D2 (GUI aircraft state deferred; CSV only). For D3, "registered departure
+time" was checked against aviation usage: the scheduled departure time is the scheduled
+off-block time — when the flight is scheduled to depart from its stand, i.e. pushback start,
+not takeoff (EU performance-scheme definition of scheduled time of departure (off-block);
+AOBT likewise). So T is the off-block tick: taxi-out starts at T, gate close (T-15) precedes
+it, passenger anchors are unchanged, and EUROCONTROL's AOBT-based taxi-out mean aligns with
+the stage. Departure pacing therefore moved from the flight timeline (which would have pushed
+at gate close and had to change group-reuse joins) to a second feeder thread in the driver;
+`flight_runtime` stays untouched. D4 and D5 were delegated: §4 values stand (exponential
+shapes/caps, unimpeded taxi-out, one Medium wake category, arrivals mirroring 8-per-6h) and
+taxi stays one server per direction at the default load. No open decisions remain in
+`docs/iteration-2/aircraft.md`.
+
 ## 2026-12-07 — aircraft plan revised: independent paths, sourced parameters
 
 Review reversed the pairing proposal (former D1): arrival and departure aircraft are independent
