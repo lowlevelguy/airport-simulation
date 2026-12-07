@@ -183,9 +183,9 @@ void test_join_releases_lane_group_for_reuse(void) {
 
 
 /**
- * @brief The passenger arena hands out one chunk per runtime and recycles it after join.
+ * @brief The passenger arena hands out one chunk per runtime and keeps it after join.
  */
-void test_passenger_arena_exhausts_and_recycles(void) {
+void test_passenger_arena_exhausts_and_is_reset_for_tests(void) {
 	flight_init(&flight, 1u, 0u, 0u, TEST_DEPARTURE_TIME);
 
 	for (uint8_t i = 0u; i < FLIGHT_RUNTIME_PASSENGER_CHUNKS; i++) {
@@ -195,7 +195,7 @@ void test_passenger_arena_exhausts_and_recycles(void) {
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID,
 		flight_runtime_init(&pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS], &flight));
 
-	// A joined flight returns its chunk, so the next runtime can take it.
+	// A joined flight keeps its chunk: stage servers may still reference its passengers.
 	stages_init();
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
@@ -203,6 +203,11 @@ void test_passenger_arena_exhausts_and_recycles(void) {
 		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_join(&pool_runtimes[0]));
 	}
 	stages_deinit();
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID,
+		flight_runtime_init(&pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS], &flight));
+
+	// Only the test-only reset makes the chunks available again.
+	flight_runtime_reset_arena();
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
 		flight_runtime_init(&pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS], &flight));
 }
@@ -215,6 +220,7 @@ void setUp(void) {
 	fail_pthread_create_on = 0u;
 	memset(&runtime, 0, sizeof(runtime));
 	memset(&reuse_runtime, 0, sizeof(reuse_runtime));
+	flight_runtime_reset_arena();
 }
 
 void tearDown(void) {
@@ -229,8 +235,7 @@ int main(void) {
 	RUN_TEST(test_runs_flight_lifecycle);
 	RUN_TEST(test_feeder_start_failure_is_reported);
 	RUN_TEST(test_join_releases_lane_group_for_reuse);
-	// Last: it holds every arena chunk until the process ends.
-	RUN_TEST(test_passenger_arena_exhausts_and_recycles);
+	RUN_TEST(test_passenger_arena_exhausts_and_is_reset_for_tests);
 
 	return UNITY_END();
 }

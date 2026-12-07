@@ -29,15 +29,15 @@ typedef enum {
  * and gate stages must be initialised before flight_runtime_start().
  *
  * @note The passenger records come from a fixed arena of @ref FLIGHT_RUNTIME_PASSENGER_CHUNKS
- * chunks, each holding @ref FLIGHT_MAX_REGISTRATIONS records. A chunk is taken at init and
- * returned at join, so initialising more runtimes than there are chunks fails with INVALID.
+ * chunks, each holding @ref FLIGHT_MAX_REGISTRATIONS records. A chunk is taken at init and is not
+ * returned during the run, so initialising more runtimes than there are chunks fails with
+ * INVALID.
  *
  * @note flight_runtime_join() is not a storage-quiescence barrier: the shared stage servers may
  * still hold pointers into @c passengers or the flight after it returns, so a runtime is one-shot
  * and neither it, its passenger storage nor the flight may be freed or reused while the run
  * continues. A lane group may be reused only after this runtime has been joined, so join each
- * flight before starting the next one that shares its @c lane_group_idx; the same applies to a
- * returned chunk, which is why the arena has two chunks per lane group.
+ * flight before starting the next one that shares its @c lane_group_idx.
  *
  * @note The timeline reports the flight to telemetry when it starts and releases it when the
  * timeline ends, so the flight is live from its check-in opening until its gate closes (SDD-21).
@@ -90,3 +90,12 @@ flight_runtime_status_e flight_runtime_start(flight_runtime_t* runtime);
  * joined, or THREAD_ERROR if the join fails or a worker could not be created
  */
 flight_runtime_status_e flight_runtime_join(flight_runtime_t* runtime);
+
+#ifdef BUILD_TESTING
+/**
+ * @brief Marks every passenger chunk free again; for tests only.
+ *
+ * @warning Only call it once no worker can reference the arena, e.g. between test cases.
+ */
+void flight_runtime_reset_arena(void);
+#endif /* BUILD_TESTING */

@@ -6,8 +6,9 @@
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
-// The number of flights one run can schedule; every flight needs a runtime of its own.
-#define SIMULATION_MAX_FLIGHTS				(16u)
+// The number of flights one run can schedule: one runtime and one passenger chunk per flight,
+// and chunks are never reused within a run because stage servers may outlive a flight.
+#define SIMULATION_MAX_FLIGHTS				(8u)
 
 
 /* Types -----------------------------------------------------------------------------------------*/

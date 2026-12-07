@@ -22,6 +22,9 @@
 // Marks a lane group that holds no flight.
 #define SIMULATION_NO_FLIGHT	(0xFFu)
 
+_Static_assert(SIMULATION_MAX_FLIGHTS <= FLIGHT_RUNTIME_PASSENGER_CHUNKS,
+	"every scheduled flight needs its own passenger chunk");
+
 
 /* Private variables -----------------------------------------------------------------------------*/
 // The schedule and the runtimes live for the whole run: the stage servers keep pointers into them.

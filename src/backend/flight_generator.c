@@ -52,7 +52,8 @@ STATIC bool flight_generator_is_valid_config(const flight_generator_config_t* co
 	}
 
 	if ((config->earliest_departure < STAGE_CHECK_IN_OPENS_T_MINUS_TICKS)
-			|| (config->horizon_ticks == 0u)) {
+			|| (config->horizon_ticks == 0u) || (config->departure_granularity == 0u)
+			|| (config->coincidence_percent > 100u)) {
 		return false;
 	}
 
@@ -84,6 +85,33 @@ STATIC void flight_generator_insert_departure(flight_t* flights, uint8_t count,
 }
 
 /**
+ * @brief Counts the departure grid points in [@p start, @p end).
+ *
+ * @param start: inclusive lower bound
+ * @param end: exclusive upper bound
+ * @param origin: first grid point
+ * @param step: grid spacing in ticks
+ * @param first: destination for the first grid point in range, or @c NULL
+ *
+ * @return the number of points of @c origin + k * step inside [@p start, @p end)
+ */
+STATIC uint32_t flight_generator_grid_points(uint32_t start, uint32_t end, uint32_t origin,
+		uint32_t step, uint32_t* first) {
+	if ((end <= start) || (end <= origin)) {
+		return 0u;
+	}
+
+	const uint32_t offset = start - origin;
+	const uint32_t k = (offset + step - 1u) / step;
+	const uint32_t point = origin + (k * step);
+
+	if (first != NULL) {
+		*first = point;
+	}
+	return (end > point) ? ((end - point + step - 1u) / step) : 0u;
+}
+
+/**
  * @brief Sweeps sorted departures to count valid ticks or pick the @p target_idx-th valid tick.
  *
  * @param flights: sorted prefix of @p count departure times
@@ -91,6 +119,7 @@ STATIC void flight_generator_insert_departure(flight_t* flights, uint8_t count,
  * @param earliest: inclusive lower bound of the departure horizon
  * @param latest_end: exclusive upper bound of the departure horizon
  * @param active_width: flight active interval duration in ticks (T-180 to T-15)
+ * @param granularity: spacing of the allowed departure grid, anchored at @p earliest
  * @param pick: @c false to count valid ticks, @c true to resolve @p target_idx into @p out_tick
  * @param target_idx: zero-based index into valid ticks when @p pick is @c true
  * @param out_tick: destination for the selected tick when @p pick is @c true
@@ -103,7 +132,7 @@ STATIC void flight_generator_insert_departure(flight_t* flights, uint8_t count,
  * intervals appear in non-decreasing start order and are merged in a single linear pass.
  */
 STATIC uint32_t flight_generator_scan_free_ticks(const flight_t* flights, uint8_t count,
-		uint32_t earliest, uint32_t latest_end, uint32_t active_width,
+		uint32_t earliest, uint32_t latest_end, uint32_t active_width, uint32_t granularity,
 		bool pick, uint32_t target_idx, tick_t* out_tick) {
 	uint32_t cursor = earliest;
 	uint32_t total_free = 0u;
@@ -130,16 +159,18 @@ STATIC uint32_t flight_generator_scan_free_ticks(const flight_t* flights, uint8_
 		}
 
 		if (f_start > cursor) {
-			const uint32_t gap = f_start - cursor;
+			uint32_t first = 0u;
+			const uint32_t points = flight_generator_grid_points(cursor, f_start, earliest,
+				granularity, &first);
 
 			if (pick == true) {
-				if (remaining < gap) {
-					*out_tick = (tick_t)(cursor + remaining);
+				if (remaining < points) {
+					*out_tick = (tick_t)(first + (remaining * granularity));
 					return 1u;
 				}
-				remaining -= gap;
+				remaining -= points;
 			}
-			total_free += gap;
+			total_free += points;
 		}
 
 		if (f_end > cursor) {
@@ -148,15 +179,17 @@ STATIC uint32_t flight_generator_scan_free_ticks(const flight_t* flights, uint8_
 	}
 
 	if (cursor < latest_end) {
-		const uint32_t tail = latest_end - cursor;
+		uint32_t first = 0u;
+		const uint32_t points = flight_generator_grid_points(cursor, latest_end, earliest,
+			granularity, &first);
 
 		if (pick == true) {
-			if (remaining < tail) {
-				*out_tick = (tick_t)(cursor + remaining);
+			if (remaining < points) {
+				*out_tick = (tick_t)(first + (remaining * granularity));
 				return 1u;
 			}
 		}
-		total_free += tail;
+		total_free += points;
 	}
 
 	return total_free;
@@ -170,14 +203,16 @@ STATIC uint32_t flight_generator_scan_free_ticks(const flight_t* flights, uint8_
  * @param earliest: inclusive lower bound of the departure horizon
  * @param latest_end: exclusive upper bound of the departure horizon
  * @param active_width: flight active interval duration in ticks
+ * @param granularity: spacing of the allowed departure grid, anchored at @p earliest
  * @param out_tick: destination for the drawn departure tick
  *
  * @return @c true if a valid tick exists and was drawn, @c false if all horizon ticks are saturated
  */
 STATIC bool flight_generator_draw_departure(const flight_t* flights, uint8_t count,
-		uint32_t earliest, uint32_t latest_end, uint32_t active_width, tick_t* out_tick) {
+		uint32_t earliest, uint32_t latest_end, uint32_t active_width, uint32_t granularity,
+		tick_t* out_tick) {
 	const uint32_t free_count = flight_generator_scan_free_ticks(flights, count,
-		earliest, latest_end, active_width, false, 0u, NULL);
+		earliest, latest_end, active_width, granularity, false, 0u, NULL);
 
 	if (free_count == 0u) {
 		return false;
@@ -185,7 +220,7 @@ STATIC bool flight_generator_draw_departure(const flight_t* flights, uint8_t cou
 
 	const uint32_t pick = random_uniform_uint(free_count);
 	const uint32_t found = flight_generator_scan_free_ticks(flights, count,
-		earliest, latest_end, active_width, true, pick, out_tick);
+		earliest, latest_end, active_width, granularity, true, pick, out_tick);
 	assert(found == 1u);
 	(void)found;
 
@@ -227,6 +262,9 @@ void flight_generator_config_default(flight_generator_config_t* config) {
 	config->max_registrations = FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS;
 	config->earliest_departure = STAGE_CHECK_IN_OPENS_T_MINUS_TICKS;
 	config->horizon_ticks = STAGE_MINUTES_TO_TICKS(FLIGHT_GENERATOR_DEFAULT_HORIZON_MINUTES);
+	config->departure_granularity = STAGE_MINUTES_TO_TICKS(
+		FLIGHT_GENERATOR_DEFAULT_DEPARTURE_GRANULARITY_MINUTES);
+	config->coincidence_percent = FLIGHT_GENERATOR_DEFAULT_COINCIDENCE_PERCENT;
 }
 
 FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_t* config,
@@ -243,11 +281,27 @@ FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_
 
 	memset(flights, 0, sizeof(flight_t) * (size_t)config->flight_count);
 
+	// The last drawn departure, so the next flight can share its slot.
+	tick_t previous_departure = 0u;
+	bool have_previous = false;
+
 	for (uint8_t i = 0u; i < config->flight_count; i++) {
 		tick_t departure = 0u;
+		bool placed = false;
 
-		if (flight_generator_draw_departure(flights, i, earliest, latest_end,
-				active_width, &departure) == false) {
+		// Coincide with the previous flight when a fifth concurrent flight still fits.
+		if ((have_previous == true) && (config->coincidence_percent > 0u)
+				&& (random_uniform_uint(100u) < config->coincidence_percent)
+				&& (flight_generator_scan_free_ticks(flights, i, previous_departure,
+						(uint32_t)previous_departure + 1u, active_width, 1u,
+						false, 0u, NULL) == 1u)) {
+			departure = previous_departure;
+			placed = true;
+		}
+
+		if ((placed == false) && (flight_generator_draw_departure(flights, i, earliest,
+				latest_end, active_width, config->departure_granularity,
+				&departure) == false)) {
 			LOG_ERROR("cannot schedule %u flights within horizon [%u, %u) at most %u active",
 				(unsigned)config->flight_count, (unsigned)earliest,
 				(unsigned)latest_end, (unsigned)FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT);
@@ -255,6 +309,8 @@ FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_
 			return FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED;
 		}
 		flight_generator_insert_departure(flights, i, departure);
+		previous_departure = departure;
+		have_previous = true;
 	}
 
 	tick_t slot_free_at[FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT] = {0};

@@ -139,7 +139,7 @@ flight_runtime_status_e flight_runtime_start(flight_runtime_t* runtime) {
 	}
 
 	if (pthread_create(&runtime->timeline, NULL, flight_runtime_timeline, runtime) != 0) {
-		// Nothing will ever use the runtime again, so its chunk can return to the arena.
+		// The timeline never ran, so no stage saw these passengers: the chunk is safe to reuse.
 		passenger_chunk_release(runtime->passengers);
 		runtime->passengers = NULL;
 		runtime->finished = true;
@@ -155,15 +155,24 @@ flight_runtime_status_e flight_runtime_join(flight_runtime_t* runtime) {
 	}
 
 	if (pthread_join(runtime->timeline, NULL) != 0) {
-		// The handle cannot be joined again, so finish the lifecycle to prevent a retry. The
-		// thread may still run, so its chunk stays taken.
+		// The handle cannot be joined again, so finish the lifecycle to prevent a retry.
 		runtime->started = false;
 		runtime->finished = true;
 		return FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
 	}
 	runtime->started = false;
 	runtime->finished = true;
-	passenger_chunk_release(runtime->passengers);
-	runtime->passengers = NULL;
+	// The chunk is not returned: stage servers may still reference its passengers after the
+	// join, and a reused chunk would race with them (helgrind-confirmed).
 	return runtime->result;
 }
+
+#ifdef BUILD_TESTING
+void flight_runtime_reset_arena(void) {
+	(void)pthread_mutex_lock(&passenger_pool_mutex);
+	for (uint8_t i = 0u; i < FLIGHT_RUNTIME_PASSENGER_CHUNKS; i++) {
+		passenger_chunk_used[i] = false;
+	}
+	(void)pthread_mutex_unlock(&passenger_pool_mutex);
+}
+#endif /* BUILD_TESTING */

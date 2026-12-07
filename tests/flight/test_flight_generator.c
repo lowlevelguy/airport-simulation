@@ -51,6 +51,10 @@ static void assert_valid_schedule(const flight_generator_config_t* cfg,
 		TEST_ASSERT_TRUE(schedule[i].departure_time >= cfg->earliest_departure);
 		TEST_ASSERT_TRUE((uint32_t)schedule[i].departure_time < latest_end);
 
+		// Departures sit on the grid anchored at earliest_departure.
+		TEST_ASSERT_EQUAL_UINT32(0u, ((uint32_t)schedule[i].departure_time
+			- (uint32_t)cfg->earliest_departure) % (uint32_t)cfg->departure_granularity);
+
 		if (i > 0u) {
 			TEST_ASSERT_TRUE(schedule[i - 1u].departure_time <= schedule[i].departure_time);
 		}
@@ -110,6 +114,10 @@ void test_config_default_sets_expected_values(void) {
 	TEST_ASSERT_EQUAL_UINT16(STAGE_CHECK_IN_OPENS_T_MINUS_TICKS, cfg.earliest_departure);
 	TEST_ASSERT_EQUAL_UINT16(STAGE_MINUTES_TO_TICKS(FLIGHT_GENERATOR_DEFAULT_HORIZON_MINUTES),
 		cfg.horizon_ticks);
+	TEST_ASSERT_EQUAL_UINT16(STAGE_MINUTES_TO_TICKS(
+		FLIGHT_GENERATOR_DEFAULT_DEPARTURE_GRANULARITY_MINUTES), cfg.departure_granularity);
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GENERATOR_DEFAULT_COINCIDENCE_PERCENT,
+		cfg.coincidence_percent);
 
 	flight_generator_config_default(NULL);
 }
@@ -174,6 +182,42 @@ void test_generate_single_tick_window_and_capacity_exceeded(void) {
 	cfg.flight_count = 13u;
 	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED,
 		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+}
+
+/**
+ * @brief Departures stay on the 30-minute grid anchored at a shifted earliest departure.
+ */
+void test_generate_keeps_departures_on_the_grid(void) {
+	flight_generator_config_t cfg = {0};
+
+	flight_generator_config_default(&cfg);
+	cfg.flight_count = 4u;
+	cfg.earliest_departure = 30000u;
+	cfg.horizon_ticks = 30000u;
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	assert_valid_schedule(&cfg, flights, cfg.flight_count);
+}
+
+/**
+ * @brief A full coincidence setting puts every flight that fits on the same departure.
+ */
+void test_generate_coincides_when_configured(void) {
+	flight_generator_config_t cfg = {0};
+
+	flight_generator_config_default(&cfg);
+	cfg.flight_count = FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT;
+	cfg.coincidence_percent = 100u;
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	assert_valid_schedule(&cfg, flights, cfg.flight_count);
+
+	// A fifth flight cannot share the slot, so it leaves on a later tick.
+	for (uint8_t i = 1u; i < cfg.flight_count; i++) {
+		TEST_ASSERT_EQUAL_UINT16(flights[0].departure_time, flights[i].departure_time);
+	}
 }
 
 /**
@@ -258,6 +302,16 @@ void test_generate_rejects_invalid_arguments_and_overflow(void) {
 	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
 		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
 
+	flight_generator_config_default(&cfg);
+	cfg.departure_granularity = 0u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+
+	flight_generator_config_default(&cfg);
+	cfg.coincidence_percent = 101u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+
 	// Boundary check at UINT16_MAX: earliest + horizon - 1 == UINT16_MAX succeeds, +1 fails.
 	flight_generator_config_default(&cfg);
 	cfg.flight_count = 2u;
@@ -306,6 +360,8 @@ int main(void) {
 	RUN_TEST(test_generate_default_horizon_produces_valid_sorted_schedule);
 	RUN_TEST(test_generate_repeated_runs_preserve_concurrency_and_group_invariants);
 	RUN_TEST(test_generate_single_tick_window_and_capacity_exceeded);
+	RUN_TEST(test_generate_keeps_departures_on_the_grid);
+	RUN_TEST(test_generate_coincides_when_configured);
 	RUN_TEST(test_generate_single_flight_and_shifted_horizon);
 	RUN_TEST(test_generate_fixed_registration_bounds);
 	RUN_TEST(test_generate_rejects_invalid_arguments_and_overflow);

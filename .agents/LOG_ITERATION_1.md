@@ -5,6 +5,46 @@ Newest first.
 
 ---
 
+## 2026-12-07 — passenger arena, service-time log and metrics script
+
+**Passenger arena.** `flight_runtime` no longer stores 60 passenger records per runtime.
+A file-scope arena of `FLIGHT_RUNTIME_PASSENGER_CHUNKS` (8) chunks holds them: a flight takes a
+chunk at init and keeps it for the rest of the run, and init fails with `INVALID` when the arena
+is empty. Returning a chunk at join and reusing it was tried first, but helgrind caught the
+reuse racing with a stage server that still held a pointer into the chunk (a straggler of a
+closed flight is abandoned while a new flight initialises its passengers), so chunks are never
+reused within a run. The arena therefore caps a run at 8 flights, matching `SIMULATION_MAX_FLIGHTS`,
+and a test-only `flight_runtime_reset_arena()` clears it between test cases. A failed init or
+timeline creation releases the chunk, since no stage ever saw those passengers.
+`test_flight_runtime` covers exhaustion, the no-reuse-after-join rule and the reset.
+
+**Departure grid.** The flight generator now places departures on a 30-minute grid anchored at
+`earliest_departure`, and with a configurable chance a flight shares the previous flight's tick
+when a fifth concurrent flight still fits (`departure_granularity`, `coincidence_percent`).
+`test_flight_generator` checks the grid on a shifted horizon, full coincidence, and rejects a
+zero granularity or a percentage above 100.
+
+**Service-time log.** `lane_serve()` returns the service duration it drew, and each server logs
+it through the log module with the passenger's context (`LOG_DEBUG` in check-in, passport and
+security; the gate's existing `LOG_INFO` gained the duration). Telemetry is untouched. The lines
+only appear when the logger is initialised at DEBUG level in a non-`NDEBUG` build.
+
+**Metrics script.** `tools/metrics.py` (SRS-F-06) reads the CSV event log and optionally the
+service log. Queue occupancy and maximum length come from `stage_entry`/`stage_exit` rows; a
+passenger's wait is `stage_exit - stage_entry` minus the lane's service time (the gate waiting
+area has no lane service, so its queue time is the wait). Queues whose occupancy does not return
+to zero are reported as unbalanced, which is where the late events dropped after a flight closes
+show up.
+
+**Plan.** SDD-16 records the arena; SDD-22 documents the lane mechanics that shipped (blocking
+wait on a condition variable, lock-free length snapshot, optimistic lane choice with per-lane
+push and retry); SAD-03 now matches the code; SAD-06 states the clock contract (single tick
+writer, 64 shared alarm slots, advisory wake-ups, free-running 16-bit clock); SDD-11 is confirmed
+and SDD-12 is marked for refinement toward 30-minute departure spacing. The GUI protocol gaps
+moved to Deferred.
+
+---
+
 ## 2026-12-07 — simulation driver (`simulation.[ch]`)
 
 Added the driver that the plan was missing between the schedule and the per-flight runtime:

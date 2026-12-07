@@ -36,13 +36,14 @@ static tick_t fake_tick;
 static uint8_t pthread_create_calls;
 static uint8_t fail_pthread_create_on;
 static bool fail_driver_alarm;
-static bool fail_worker_alarm;
+static bool fail_generator_alarm;
 static bool fail_generator_init;
-static bool collecting_stage_threads;
+static bool track_worker_alarm;
 static bool record_activations;
-static pthread_t stage_threads[64];
-static uint8_t stage_thread_count;
-static tick_t worker_frozen_tick;
+static pthread_t generator_thread;
+// Distinct worker entry points seen in the run, in creation order, to recognise the generator.
+static void* (*worker_routines[2])(void*);
+static uint8_t worker_routine_count;
 static pthread_t main_thread;
 static tick_t driver_deadlines[SIMULATION_MAX_FLIGHTS];
 static uint8_t driver_deadline_count;
@@ -50,13 +51,11 @@ static flight_generator_config_t config;
 
 
 /* External functions ---------------------------------------------------------------------------*/
-static bool caller_is_stage_server(void);
-
 clock_status_e clock_set_alarm(tick_t duration) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
-	if ((fail_worker_alarm == true) && (pthread_equal(pthread_self(), main_thread) == 0)
-			&& (caller_is_stage_server() == false)) {
-		fail_worker_alarm = false;
+	if ((fail_generator_alarm == true)
+			&& (pthread_equal(pthread_self(), generator_thread) != 0)) {
+		fail_generator_alarm = false;
 		(void)pthread_mutex_unlock(&fake_clock_mutex);
 		return CLOCK_STATUS_ALARMS_FULL;
 	}
@@ -81,12 +80,9 @@ clock_status_e clock_set_alarm_until(tick_t deadline) {
 
 tick_t clock_get_tick_count(void) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
-	tick_t now = fake_tick;
-	if ((fail_worker_alarm == true) && (pthread_equal(pthread_self(), main_thread) == 0)
-			&& (caller_is_stage_server() == false)) {
-		// Keep the flight worker's view fixed so it must ask the clock for an alarm.
-		now = worker_frozen_tick;
-	}
+	// A frozen view below every arrival forces the generator to ask the clock for an alarm.
+	const tick_t now = ((fail_generator_alarm == true)
+		&& (pthread_equal(pthread_self(), generator_thread) != 0)) ? 0u : fake_tick;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return now;
 }
@@ -105,24 +101,43 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attributes,
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	const uint8_t call = (uint8_t)(pthread_create_calls + 1u);
 	pthread_create_calls = call;
-	const bool collect = collecting_stage_threads;
 	if ((record_activations == true) && ((call % 3u) == 1u)
 			&& (driver_deadline_count < SIMULATION_MAX_FLIGHTS)) {
 		// Each flight creates a timeline, a passenger generator and a gate feeder, in that order.
 		driver_deadlines[driver_deadline_count] = fake_tick;
 		driver_deadline_count++;
 	}
-	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	// The generator is the second distinct worker routine created in a run: a gate feeder is
+	// always created after one. The clock mutex stays held until its thread is recorded, so the
+	// new thread cannot observe an unfrozen tick.
+	bool capture_generator = false;
+	if (track_worker_alarm == true) {
+		uint8_t index = 0u;
+		while ((index < worker_routine_count) && (worker_routines[index] != start_routine)) {
+			index++;
+		}
+		if ((index == worker_routine_count) && (worker_routine_count < 2u)) {
+			worker_routines[worker_routine_count] = start_routine;
+			worker_routine_count++;
+		}
+		capture_generator = (index == 1u);
+	}
+	if (capture_generator == false) {
+		(void)pthread_mutex_unlock(&fake_clock_mutex);
+	}
 
 	if ((fail_pthread_create_on != 0u) && (call == fail_pthread_create_on)) {
+		if (capture_generator == true) {
+			(void)pthread_mutex_unlock(&fake_clock_mutex);
+		}
 		return EAGAIN;
 	}
 	const int status = __real_pthread_create(thread, attributes, start_routine, params);
-	if ((status == 0) && (collect == true)
-			&& (stage_thread_count < (uint8_t)(sizeof(stage_threads) / sizeof(stage_threads[0])))) {
-		(void)pthread_mutex_lock(&fake_clock_mutex);
-		stage_threads[stage_thread_count] = *thread;
-		stage_thread_count++;
+	if (capture_generator == true) {
+		if (status == 0) {
+			generator_thread = *thread;
+			fail_generator_alarm = true;
+		}
 		(void)pthread_mutex_unlock(&fake_clock_mutex);
 	}
 	return status;
@@ -148,32 +163,16 @@ passenger_generator_status_e __wrap_passenger_generator_init(passenger_generator
 
 /* Private functions -----------------------------------------------------------------------------*/
 /**
- * @brief Reports whether the calling thread is one of the shared stage servers.
- */
-static bool caller_is_stage_server(void) {
-	for (uint8_t i = 0u; i < stage_thread_count; i++) {
-		if (pthread_equal(pthread_self(), stage_threads[i]) != 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * @brief Sets the injected failure and trace flags while holding the fake clock mutex.
+ * @brief Sets the injected failure flags while holding the fake clock mutex.
  *
  * @param driver: whether the driver's alarm must fail
- * @param worker: whether a flight worker's alarm must fail
  * @param init: whether the passenger generator's initialisation must fail
- * @param collect: whether new threads are stage servers to remember
- * @param trace: whether new threads are flight workers whose start tick to record
+ * @param trace: whether flight worker start ticks are recorded
  */
-static void set_injections(bool driver, bool worker, bool init, bool collect, bool trace) {
+static void set_injections(bool driver, bool init, bool trace) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	fail_driver_alarm = driver;
-	fail_worker_alarm = worker;
 	fail_generator_init = init;
-	collecting_stage_threads = collect;
 	record_activations = trace;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 }
@@ -195,6 +194,7 @@ static void set_create_failure(uint8_t call) {
 static void reset_pthread_create_calls(void) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	pthread_create_calls = 0u;
+	worker_routine_count = 0u;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 }
 
@@ -379,11 +379,11 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 
 	stages_init();
 	reset_pthread_create_calls();
-	set_injections(false, false, false, false, true);
+	set_injections(false, false, true);
 	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_OK, simulation_run(&config));
 	// The stage servers may still hold pointers into the run's storage: no second run.
 	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
-	set_injections(false, false, false, false, false);
+	set_injections(false, false, false);
 	stages_deinit();
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_deinit());
 
@@ -477,13 +477,13 @@ void test_run_joins_a_started_flight_on_error(void) {
 void test_run_reports_a_clock_error(void) {
 	config.flight_count = 4u;
 
-	set_injections(true, false, false, false, false);
+	set_injections(true, false, false);
 	stages_init();
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
 	stages_deinit();
-	set_injections(false, false, false, false, false);
+	set_injections(false, false, false);
 }
 
 /**
@@ -492,18 +492,14 @@ void test_run_reports_a_clock_error(void) {
 void test_run_reports_a_worker_clock_error(void) {
 	config.flight_count = 2u;
 
-	set_injections(false, false, false, true, false);
 	stages_init();
-	set_injections(false, false, false, false, false);
-	const tick_t frozen = clock_get_tick_count();
-	(void)pthread_mutex_lock(&fake_clock_mutex);
-	worker_frozen_tick = frozen;
-	fail_worker_alarm = true;
-	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	reset_pthread_create_calls();
+	track_worker_alarm = true;
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
-	set_injections(false, false, false, false, false);
+	track_worker_alarm = false;
+	fail_generator_alarm = false;
 	stages_deinit();
 }
 
@@ -514,11 +510,11 @@ void test_run_reports_an_init_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
-	set_injections(false, false, true, false, false);
+	set_injections(false, true, false);
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
 	}
-	set_injections(false, false, false, false, false);
+	set_injections(false, false, false);
 	stages_deinit();
 }
 
@@ -530,11 +526,13 @@ void setUp(void) {
 	pthread_create_calls = 0u;
 	driver_deadline_count = 0u;
 	fail_pthread_create_on = 0u;
-	stage_thread_count = 0u;
+	track_worker_alarm = false;
+	fail_generator_alarm = false;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
-	set_injections(false, false, false, false, false);
+	set_injections(false, false, false);
 	main_thread = pthread_self();
 	// Each test gets its own run; production only ever runs the simulation once.
+	flight_runtime_reset_arena();
 	simulation_ran = false;
 	memset(simulation_runtimes, 0, sizeof(simulation_runtimes));
 	flight_generator_config_default(&config);
