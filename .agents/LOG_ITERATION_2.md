@@ -4,6 +4,22 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft track plan elaborated from the global architecture diagram
+
+Read the global architecture diagram (Backend page) visually and rewrote
+`docs/iteration-2/aircraft.md` from the 45-line draft into a full plan in the iteration-1 format
+(SRS-AC-01..10, AC-SAD/AC-SDD decisions, parameter proposals, six-step work breakdown, open
+decisions D1–D6). The diagram draws no aircraft entity, pairing, turnaround or gate box: each
+aircraft path is Flight generator → Taxi/Runway (departure) or → Runway/Taxi (arrival), coupled
+to the passenger side only by two sequential-order arrows (Boarding Gates → departure Taxi;
+arrival Taxi → passenger generator). The plan therefore proposes: `flight_t` itself is the token
+through new single-server `taxi`/`runway` modules (the passenger stage lanes are passenger-typed
+and not reusable); one aircraft timeline thread per flight started by the driver; turnaround
+capped at 180 min so the existing lane-group assignment already proves scheduled gate windows
+clash-free; a per-group gate token making that a runtime guarantee; on-block published through a
+static FIFO (`aircraft.h`) frozen here for the arrival-passenger track; aircraft events to the
+CSV log only, GUI wire deferred. Decisions D1–D6 await confirmation; no code written yet.
+
 ## 2026-12-07 — iteration opened, split into two tracks on a gui-updated base
 
 Opened `iteration-2-integration` from `master` (`79e5e46`, iteration 1 merged) and merged the
