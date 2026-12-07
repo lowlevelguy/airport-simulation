@@ -75,6 +75,12 @@ typedef enum {
 
 /* Capability bits carried by GUI_ELEMENT_CAPABILITY (snapshot only; absent means none set). */
 #define GUI_CAPABILITY_AIRCRAFT	(1u << 0)
+#define GUI_CAPABILITY_ARRIVALS	(1u << 1)
+
+/* Flight identifiers at or above this offset are arriving flights (the back end assigns them
+ * from the aircraft arrival schedule); the front end uses it to tell arriving passengers from
+ * departing ones in PASSENGER_CREATED elements. */
+#define GUI_ARRIVAL_FLIGHT_ID_OFFSET	(128u)
 
 /**
  * Aircraft phase, carried by GUI_ELEMENT_AIRCRAFT_MOVED. Each value is a real back-end state
@@ -109,6 +115,7 @@ typedef enum {
 	GUI_STAGE_SECURITY = 2,
 	GUI_STAGE_GATE_WAITING = 3,
 	GUI_STAGE_BOARDING = 4,
+	GUI_STAGE_DEPLANE = 5,		// arriving passengers leaving their aircraft; lane = gate
 	GUI_STAGE_COUNT,
 	GUI_STAGE_NONE = 0xFF,
 } gui_stage_e;
@@ -133,6 +140,7 @@ typedef struct {
 	uint16_t passenger_id;
 	tick_t departure_tick;
 	uint8_t aircraft_phase;
+	uint8_t aircraft_gate;
 	uint8_t aircraft_duration_code;
 	uint16_t capability_mask;
 } gui_element_t;

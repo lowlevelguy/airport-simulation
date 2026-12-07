@@ -32,14 +32,14 @@ typedef struct {
 /* Private variables ---------------------------------------------------------*/
 // Lanes per stage, and where each stage's records start in gui_store_t.lanes
 STATIC const uint8_t store_lanes[GUI_STAGE_COUNT] = {
-	GUI_CHECKIN_LANES, GUI_PASSPORT_LANES, GUI_SECURITY_LANES, GUI_GATES, GUI_GATES,
+	GUI_CHECKIN_LANES, GUI_PASSPORT_LANES, GUI_SECURITY_LANES, GUI_GATES, GUI_GATES, GUI_GATES,
 };
-STATIC const uint8_t store_first[GUI_STAGE_COUNT] = {0, 12, 18, 22, 26};
+STATIC const uint8_t store_first[GUI_STAGE_COUNT] = {0, 12, 18, 22, 26, 30};
 
 // Scratch of gui_store_apply() for a snapshot: the front end applies one datagram at a time
 STATIC store_snapshot_t store_snap;
 
-_Static_assert(GUI_CHECKIN_LANES + GUI_PASSPORT_LANES + GUI_SECURITY_LANES + (2 * GUI_GATES)
+_Static_assert(GUI_CHECKIN_LANES + GUI_PASSPORT_LANES + GUI_SECURITY_LANES + (3 * GUI_GATES)
 	== GUI_LANES, "lane records must cover every stage");
 _Static_assert(GUI_MAX_PAX <= 255, "lanes hold passenger indices as uint8_t");
 
@@ -335,6 +335,10 @@ STATIC void store_pax_created(gui_store_t* store, const gui_element_t* e, bool s
 	}
 
 	gui_pax_t* p = &store->pax[pi];
+	/* Arriving passengers have no flight record (their flight is an aircraft record); a
+	 * departure passenger's flight was created before them. The ID range alone cannot tell
+	 * them apart: the synthetic feed numbers departures FL104, FL207, ... */
+	p->arriving = (gui_store_find_flight(store, e->flight_id) < 0);
 	p->flight_known = true;
 	p->flight_id = e->flight_id;
 	p->slot = store_flight_slot(store, e->flight_id);
@@ -442,6 +446,11 @@ STATIC void store_pax_listed(gui_store_t* store, const gui_element_t* e) {
 		}
 
 		store->pax[pi].from_snapshot = true;
+		/* Snapshot-first-seen in the deplane lane is certainly arriving; in shared lanes
+		 * the snapshot cannot tell, so it stays a departure until an update says otherwise
+		 * (its CREATED element is not in snapshots). */
+		store->pax[pi].arriving =
+			(GUI_LOCATION_STAGE(e->location) == (uint8_t)GUI_STAGE_DEPLANE);
 		int32_t fi = store_flight_of_lane(store, e->location);
 		if (fi >= 0) {
 			store->pax[pi].flight_known = true;
@@ -462,6 +471,7 @@ STATIC void store_pax_listed(gui_store_t* store, const gui_element_t* e) {
  */
 STATIC void store_snapshot_begin(gui_store_t* store) {
 	store->aircraft_capable = false;
+	store->arrivals_capable = false;
 	for (int32_t i = 0; i < GUI_LANES; i++) {
 		store->lanes[i].count = 0;
 	}
@@ -559,6 +569,7 @@ STATIC void store_aircraft_moved(gui_store_t* store, const gui_element_t* e, boo
 		.flight_id = e->flight_id,
 		.phase = e->aircraft_phase,
 		.duration_code = e->aircraft_duration_code,
+		.gate = e->aircraft_gate,
 		.phase_start = store->tick,
 	};
 	if (snapshot == true) {
@@ -596,6 +607,7 @@ STATIC void store_apply_element(gui_store_t* store, const gui_element_t* e, bool
 		break;
 	case (uint8_t)GUI_ELEMENT_CAPABILITY:
 		store->aircraft_capable = (e->capability_mask & GUI_CAPABILITY_AIRCRAFT) != 0u;
+		store->arrivals_capable = (e->capability_mask & GUI_CAPABILITY_ARRIVALS) != 0u;
 		break;
 	default:
 		break;

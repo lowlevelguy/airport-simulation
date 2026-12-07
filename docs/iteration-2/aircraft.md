@@ -412,3 +412,14 @@ durations drawn before phase entry; that order exists only so the frontend can i
 motion honestly instead of using stepped mode for queueing phases. An arrival aircraft is removed the moment it enters
 the gate (on-block publish), exactly as a boarded passenger is removed from the terminal: it
 has no departure leg to wait for, and its passengers deplane from the gate thereafter.
+
+Arriving passengers are on the wire too (the other half of GUI completion): the integrated
+consumer reports them with `PASSENGER_CREATED`/`PASSENGER_MOVED` through the new
+`GUI_STAGE_DEPLANE` stage (lane = gate) and the shared passport lanes, ending with the usual
+removed location at landside exit; snapshot capability bit `GUI_CAPABILITY_ARRIVALS` announces
+them. Direction is inferred front-end-side by the absence of a flight record (arrivals have
+aircraft records, not flight records), which also keeps the synthetic feed's FL### departures
+correct. Views 6 (airfield) and 7 (arrivals) are implemented on this data and enabled by
+their capability bits; a snapshot-first-seen arriving passenger in a shared passport lane
+cannot be told from a departure one until an update touches it (its `CREATED` is not in
+snapshots) — a documented v1 limitation.

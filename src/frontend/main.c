@@ -122,7 +122,7 @@ STATIC bool main_parse(int argc, char** argv, main_options_t* opt) {
 		} else if (strcmp(a, "--view") == 0) {
 			i++;
 			if ((main_parse_long(argv[i], &v) == false) || (v < 1) ||
-				(v > (long)GUI_VIEWS_ENABLED)) {
+				(v > (long)GUI_VIEW_COUNT)) {
 				return false;
 			}
 			opt->view = (int32_t)(v - 1);

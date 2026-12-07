@@ -17,7 +17,7 @@
 /* Constants -------------------------------------------------------------------------------------*/
 // Capacities the views are hand-fitted to (docs/gui/frontend-plan.md, sections 4 and 6.2)
 // (flights, gates, lanes per stage and the stage numbers are in gui_protocol.h)
-#define GUI_LANES				30		// lane records over all stages, see gui_store_lane_index()
+#define GUI_LANES				34		// lane records over all stages, see gui_store_lane_index()
 #define GUI_MAX_PAX				240		// 4 flights of at most 60 passengers
 #define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created ones
 										// not assigned yet
@@ -44,6 +44,7 @@ typedef struct {
 	uint8_t flight_id;			// wire flight_id (departure or arrival range)
 	uint8_t phase;				// a gui_aircraft_phase_e value
 	uint8_t duration_code;		// planned phase duration / GUI_AIRCRAFT_DURATION_TICKS_PER_CODE; 0 = unknown
+	uint8_t gate;				// stand/gate index from the wire (0..3, else unknown)
 	tick_t phase_start;			// tick of the packet that reported the current phase
 } gui_aircraft_t;
 
@@ -57,6 +58,7 @@ typedef struct {
 	bool joined_known;			// whether `joined` is known (false when first seen in a snapshot)
 	tick_t joined;				// tick of the packet that put it in its current lane
 	bool missed;				// sticky, written by gui_derive_update()
+	bool arriving;				// arriving passenger (flight_id in the arrival range)
 	bool from_snapshot;			// first learnt from a snapshot, not from a PASSENGER_CREATED
 	bool survived_snapshot;		// unrouted, kept once by a snapshot that could not list it
 } gui_pax_t;
@@ -79,6 +81,7 @@ typedef struct {
 	uint32_t ignored;			// elements ignored: unknown passenger, bad location, full table
 	uint32_t exits[GUI_STAGE_COUNT];	// cumulative update moves out of each stage (flow meters)
 	bool aircraft_capable;		// last snapshot carried GUI_CAPABILITY_AIRCRAFT
+	bool arrivals_capable;		// last snapshot carried GUI_CAPABILITY_ARRIVALS
 } gui_store_t;
 
 

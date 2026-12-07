@@ -23,8 +23,12 @@ void gui_view_draw(gui_app_t* app) {
 	case GUI_VIEW_GATE:
 		gui_view_gate(app);
 		break;
-	case GUI_VIEW_AIRFIELD:		// never active: no aircraft elements on the wire
-	case GUI_VIEW_ARRIVALS:		// never active: no arrival elements on the wire
+	case GUI_VIEW_AIRFIELD:
+		gui_view_airfield(app);
+		break;
+	case GUI_VIEW_ARRIVALS:
+		gui_view_arrivals(app);
+		break;
 	case GUI_VIEW_COUNT:
 	default:
 		break;

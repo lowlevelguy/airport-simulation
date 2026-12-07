@@ -74,7 +74,7 @@
 #define SIM_FLIGHTS				4
 #define SIM_PAX_PER_FLIGHT		60		// passenger slots per flight (N is at most this)
 #define SIM_PAX					(SIM_FLIGHTS * SIM_PAX_PER_FLIGHT)
-#define SIM_LANES				30		// 12 check-in, 6 passport, 4 security, 4 lounge, 4 boarding
+#define SIM_LANES				34		// 12 check-in, 6 passport, 4 security, 4 lounge, 4 boarding, 4 deplane
 #define SIM_LANE_MAX			64		// passengers per lane (a lane never holds more than 60)
 
 

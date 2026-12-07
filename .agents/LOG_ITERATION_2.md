@@ -4,6 +4,22 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — arriving flow unified into the run; GUI views 6/7 enabled
+
+The arriving-passenger consumer now runs inside `simulation_run`: it pops the aircraft
+on-block FIFO, looks each flight up in the generated arrival schedule (the §9 lookup, passed
+in rather than via a new accessor), and runs its passengers through release → passport →
+bags-ready exit (his passport/passenger engines, anchored to scheduled touchdowns). The
+standalone `--arrivals` mode remains as the synthetic path. The consumer is state-driven
+(dynamic release insertion initially skipped passengers behind its index — the bug that
+stalled the realtime test). The clock now shuts the process down at `UINT16_MAX` ticks
+instead of wrapping silently, and the default CTest timeout dropped to 30 s (240 s override
+kept for the realtime test, which still crosses the tick limit during its post-run receive
+wait — deferred). Arriving passengers are on the wire (DEPLANE stage, shared passport lanes,
+`ARRIVALS` capability); the frontend enables tabs 6/7 by capability and draws the airfield
+and arrivals views. Merged `origin/gui`'s shared-constants work in first (single stage enum
+with frontend aliases).
+
 ## 2026-12-07 — aircraft planned durations on the wire (draw-before-wait split)
 
 `lane_serve_capped` split into `lane_draw_duration` + `lane_wait_service` (passenger servers

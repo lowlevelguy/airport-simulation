@@ -210,6 +210,7 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
 		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
 		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
@@ -236,6 +237,7 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
 		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
 		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c

@@ -18,7 +18,6 @@
  */
 
 /* Constants -------------------------------------------------------------------------------------*/
-#define GUI_VIEWS_ENABLED		5		// views 6 and 7 wait for wire elements (drawn disabled)
 #define GUI_CHEVRON_PERIOD		16		// chevron phases wrap at this many pixels (one tile)
 
 
@@ -29,8 +28,8 @@ typedef enum {
 	GUI_VIEW_PASSPORT,
 	GUI_VIEW_SECURITY,
 	GUI_VIEW_GATE,
-	GUI_VIEW_AIRFIELD,			// disabled: no aircraft elements on the wire yet
-	GUI_VIEW_ARRIVALS,			// disabled: no arrival elements on the wire yet
+	GUI_VIEW_AIRFIELD,			// enabled when the store reports the aircraft capability
+	GUI_VIEW_ARRIVALS,			// enabled when the store reports the arrivals capability
 	GUI_VIEW_COUNT,
 } gui_view_e;
 
@@ -79,6 +78,17 @@ typedef struct {
  * @param app: the state
  */
 void gui_app_init(gui_app_t* app);
+
+/**
+ * @brief Whether a view can be shown: the five departure views always; AIRFIELD needs the
+ * aircraft capability and ARRIVALS the arrivals capability from the last snapshot.
+ *
+ * @param app: the state
+ * @param view: a view
+ *
+ * @return true when the view is enabled
+ */
+bool gui_view_enabled(const gui_app_t* app, gui_view_e view);
 
 /**
  * @brief Switches view; the per-view animation records are reset, so everyone snaps.

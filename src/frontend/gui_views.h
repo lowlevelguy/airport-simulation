@@ -53,3 +53,17 @@ void gui_view_security(gui_app_t* app);
  * @param app: the state
  */
 void gui_view_gate(gui_app_t* app);
+
+/**
+ * @brief View 6: the airfield (stands, taxilane, runway, approach/hold strips).
+ *
+ * @param app: the state
+ */
+void gui_view_airfield(gui_app_t* app);
+
+/**
+ * @brief View 7: arriving passengers (deplaning queues, passport booths mirrored, exit).
+ *
+ * @param app: the state
+ */
+void gui_view_arrivals(gui_app_t* app);

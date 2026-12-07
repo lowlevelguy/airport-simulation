@@ -27,6 +27,8 @@ add_executable(airport_gui
 	gui_view_passport.c
 	gui_view_security.c
 	gui_view_gate.c
+	gui_view_airfield.c
+	gui_view_arrivals.c
 	gui_layout.c
 	gui_store.c
 	gui_derive.c
@@ -141,6 +143,8 @@ add_executable(gui_view_harness
 	gui_view_passport.c
 	gui_view_security.c
 	gui_view_gate.c
+	gui_view_airfield.c
+	gui_view_arrivals.c
 	gui_layout.c
 	gui_store.c
 	gui_derive.c

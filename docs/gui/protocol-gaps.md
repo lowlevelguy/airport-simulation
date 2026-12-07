@@ -21,8 +21,8 @@ front end on the `gui` branch.
 
 Not gaps, by design: aircraft phases are now reported by the back end, with planned durations
 for service phases (queueing phases are stepped — see `docs/iteration-2/aircraft.md` §10 for
-the phase mapping; arrival passenger elements still wait); there is no hello, version, ACK or
-reconnect.
+the phase mapping), and arriving passengers are reported too (DEPLANE/PASSPORT stages, the
+`ARRIVALS` capability bit); there is no hello, version, ACK or reconnect.
 
 ## How the synthetic feed is told apart
 

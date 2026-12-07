@@ -102,6 +102,17 @@ static void test_set_view_refuses_disabled_views(void) {
 	TEST_ASSERT_EQUAL(GUI_VIEW_GATE, app.view);
 	gui_app_set_view(&app, GUI_VIEW_COUNT);
 	TEST_ASSERT_EQUAL(GUI_VIEW_GATE, app.view);
+
+	// Capabilities from the last snapshot enable their views.
+	app.store.aircraft_capable = true;
+	gui_app_set_view(&app, GUI_VIEW_AIRFIELD);
+	TEST_ASSERT_EQUAL(GUI_VIEW_AIRFIELD, app.view);
+	gui_app_set_view(&app, GUI_VIEW_ARRIVALS);
+	TEST_ASSERT_EQUAL(GUI_VIEW_AIRFIELD, app.view);
+
+	app.store.arrivals_capable = true;
+	gui_app_set_view(&app, GUI_VIEW_ARRIVALS);
+	TEST_ASSERT_EQUAL(GUI_VIEW_ARRIVALS, app.view);
 }
 
 static void test_view_keys_and_tab(void) {
