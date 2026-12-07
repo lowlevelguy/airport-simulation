@@ -312,12 +312,15 @@ set(TELEMETRY_SOURCES
 )
 
 set(STAGE_SOURCES
+	${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/check_in.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/runway.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/security.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/gate.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/stages.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/taxi.c
 )
 
 add_cmock_test(
@@ -445,8 +448,29 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_aircraft.c
 		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_aircraft_stages
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_aircraft_stages.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend

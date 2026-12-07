@@ -283,7 +283,7 @@ queue_status_e gate_add(flight_t* flight, passenger_t* passenger) {
 
 void gate_stage_init(void) {
 	stage_init_lanes(gate_stage.lanes, gate_lane_buffers, gate_stage.lane_count,
-		STAGE_GATE_MEAN_SERVICE_SECONDS * 1000.0f);
+		STAGE_GATE_MEAN_SERVICE_SECONDS * 1000.0f, STAGE_LANE_CAPACITY);
 	for (uint8_t i = 0u; i < STAGE_GATES_COUNT; i++) {
 		gate_area_init(&gate_waiting_areas[i]);
 		gate_feeder_started[i] = false;

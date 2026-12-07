@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #include "clock.h"
+#include "event_log.h"
+#include "flight.h"
 
 
 /* Configuration ---------------------------------------------------------------------------------*/
@@ -35,6 +37,24 @@ void aircraft_init(void);
  * @return @c false when the queue is empty or @p event is NULL
  */
 bool aircraft_on_block_next(on_block_event_t* event);
+
+/**
+ * @brief Writes one aircraft transition to the CSV event log (no passenger, no queue name).
+ *
+ * @param type: aircraft event type
+ * @param flight: flight the transition belongs to
+ *
+ * @note A failed write is logged and otherwise ignored (AC-SAD-08 of the aircraft plan): unlike
+ * passenger observations, nothing downstream reads aircraft state back.
+ */
+void aircraft_write_event(event_log_type_e type, const flight_t* flight);
+
+/**
+ * @brief Publishes a flight's on-block event (queue push and EVENT_LOG_ON_BLOCK row, same tick).
+ *
+ * @param flight: flight that has completed taxi-in and parked at its gate group
+ */
+void aircraft_publish_on_block(const flight_t* flight);
 
 #ifdef BUILD_TESTING
 /**

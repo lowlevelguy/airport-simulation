@@ -29,3 +29,22 @@ void stages_deinit(void) {
 	security_deinit();
 	gate_stage_deinit();
 }
+
+void aircraft_stages_init(void) {
+	LOG_INFO("initialising aircraft stages");
+	// Downstream lanes first: each server forwards into the lane that follows it.
+	taxi_in_init();
+	runway_takeoff_init();
+	taxi_out_init();
+	runway_landing_init();
+}
+
+void aircraft_stages_deinit(void) {
+	LOG_INFO("stopping aircraft stages, draining both paths");
+	// Producing lanes drain first, into lanes that are still running: landing runway into
+	// taxi-in, taxi-out into the takeoff runway. Each stop drains its queue before joining.
+	runway_landing_deinit();
+	taxi_out_deinit();
+	taxi_in_deinit();
+	runway_takeoff_deinit();
+}

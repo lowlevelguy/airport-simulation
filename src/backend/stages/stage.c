@@ -50,7 +50,11 @@ static queue_status_e lane_push(stage_t* stage, uint8_t lane_index, lane_t* lane
 	return status;
 }
 
-bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
+/**
+ * @brief Waits for a queued pointer, then pops it under the lane mutex. Shared by the passenger
+ * and flight takes: lanes only ever store pointers, passenger_t* or flight_t*.
+ */
+static bool lane_take_item(lane_t* lane, void** item) {
 	pthread_mutex_lock(&lane->mutex);
 	while ((lane->queue.size == 0u) && (lane->stop_requested == false)) {
 		pthread_cond_wait(&lane->passenger_available, &lane->mutex);
@@ -61,11 +65,31 @@ bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
 		return false;
 	}
 
-	*passenger = NULL;
-	queue_status_e status = queue_pop(&lane->queue, passenger, sizeof(passenger_t*));
+	*item = NULL;
+	queue_status_e status = queue_pop(&lane->queue, item, sizeof(void*));
 	pthread_mutex_unlock(&lane->mutex);
 	assert(status == QUEUE_STATUS_OK);
-	assert(*passenger != NULL);
+	assert(*item != NULL);
+	return true;
+}
+
+bool lane_take_passenger(lane_t* lane, passenger_t** passenger) {
+	void* item = NULL;
+
+	if (lane_take_item(lane, &item) == false) {
+		return false;
+	}
+	*passenger = (passenger_t*)item;
+	return true;
+}
+
+bool lane_take_flight(lane_t* lane, flight_t** flight) {
+	void* item = NULL;
+
+	if (lane_take_item(lane, &item) == false) {
+		return false;
+	}
+	*flight = (flight_t*)item;
 	return true;
 }
 
@@ -78,9 +102,36 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 	}
 }
 
+queue_status_e lane_push_flight(lane_t* lane, flight_t* flight) {
+	assert(lane != NULL);
+	assert(flight != NULL);
+
+	queue_status_e status;
+
+	pthread_mutex_lock(&lane->mutex);
+	status = queue_push(&lane->queue, &flight, sizeof(void*));
+	if (status == QUEUE_STATUS_OK) {
+		pthread_cond_signal(&lane->passenger_available);
+	}
+	pthread_mutex_unlock(&lane->mutex);
+
+	return status;
+}
+
+void lane_forward_flight(lane_t* lane, flight_t* flight) {
+	while (lane_push_flight(lane, flight) != QUEUE_STATUS_OK) {
+		clock_status_e status = clock_set_alarm(1u);
+		assert(status == CLOCK_STATUS_OK);
+		(void)status;
+	}
+}
+
 tick_t lane_serve(lane_t* lane) {
-	float service_ms = random_exp(lane->mean_serving_time,
-		5.0f * lane->mean_serving_time);
+	return lane_serve_capped(lane, 5.0f * lane->mean_serving_time);
+}
+
+tick_t lane_serve_capped(lane_t* lane, float cap_ms) {
+	float service_ms = random_exp(lane->mean_serving_time, cap_ms);
 	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
 	if (duration == 0u) {
 		duration = 1u;
@@ -93,11 +144,13 @@ tick_t lane_serve(lane_t* lane) {
 	return duration;
 }
 
-void stage_init_lanes(lane_t* lanes, passenger_t* (*buffers)[STAGE_LANE_CAPACITY],
-		uint8_t lane_count, float mean_service_ms) {
+void stage_init_lanes(lane_t* lanes, void* buffers, uint8_t lane_count, float mean_service_ms,
+		uint8_t lane_capacity) {
 	for (uint8_t i = 0u; i < lane_count; i++) {
 		lane_t* lane = &lanes[i];
-		queue_init(&lane->queue, buffers[i], sizeof(passenger_t*), STAGE_LANE_CAPACITY);
+		void* lane_buffer = (uint8_t*)buffers
+			+ ((size_t)i * (size_t)lane_capacity * sizeof(void*));
+		queue_init(&lane->queue, lane_buffer, sizeof(void*), lane_capacity);
 		pthread_mutex_init(&lane->mutex, NULL);
 		pthread_cond_init(&lane->passenger_available, NULL);
 		lane->mean_serving_time = mean_service_ms;

@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stddef.h>
 
 #include "log.h"
@@ -14,6 +15,26 @@ static bool on_block_queue_initialised;
 
 _Static_assert(AIRCRAFT_ON_BLOCK_CAPACITY == SIMULATION_MAX_FLIGHTS,
 	"the on-block queue must hold one event per flight of a run");
+
+
+/* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Writes one aircraft event row stamped at @p tick.
+ */
+static void aircraft_write_event_at(event_log_type_e type, const flight_t* flight, tick_t tick) {
+	event_log_record_t record = {0};
+
+	record.tick = tick;
+	record.type = type;
+	record.flight_id = flight->id;
+	record.stage = GUI_STAGE_NONE;
+	record.has_passenger = false;
+
+	if (event_log_write(&record) != EVENT_LOG_STATUS_OK) {
+		LOG_ERROR("aircraft event %d for flight %u not recorded",
+			(int)type, (unsigned)flight->id);
+	}
+}
 
 
 /* Public functions ------------------------------------------------------------------------------*/
@@ -43,4 +64,23 @@ bool aircraft_on_block_next(on_block_event_t* event) {
 	}
 	return queue_pop(&on_block_queue, event, (uint8_t)sizeof(on_block_event_t))
 		== QUEUE_STATUS_OK;
+}
+
+void aircraft_write_event(event_log_type_e type, const flight_t* flight) {
+	assert(flight != NULL);
+
+	aircraft_write_event_at(type, flight, clock_get_tick_count());
+}
+
+void aircraft_publish_on_block(const flight_t* flight) {
+	assert(flight != NULL);
+
+	const on_block_event_t event = {
+		.flight_id = flight->id,
+		.lane_group = flight->lane_group_idx,
+		.tick = clock_get_tick_count(),
+	};
+
+	(void)aircraft_on_block_push(&event);
+	aircraft_write_event_at(EVENT_LOG_ON_BLOCK, flight, event.tick);
 }

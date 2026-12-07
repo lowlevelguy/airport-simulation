@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "clock.h"
+#include "flight.h"
 #include "passenger.h"
 #include "queue.h"
 
@@ -17,10 +18,15 @@
 /* Each stage must hold every concurrent passenger across its lanes. The tightest stage has
  * one lane per concurrent flight, so a lane is sized to hold one flight's registrations. */
 #define STAGE_LANE_CAPACITY				(FLIGHT_MAX_REGISTRATIONS)
+/* Aircraft stages (taxi, runway) carry one flight token per flight of a run, never a queue of
+ * passengers, so their lanes are sized to the run's flight count (SIMULATION_MAX_FLIGHTS). */
+#define STAGE_FLIGHT_LANE_CAPACITY		(8u)
 #define STAGE_MINUTES_TO_TICKS(minutes) \
 	SIMULATION_MS_TO_TICKS((minutes) * 60u * 1000u)
 
 _Static_assert(STAGE_LANE_CAPACITY <= 255u, "lane capacity must fit the queue's uint8_t counter");
+_Static_assert(STAGE_FLIGHT_LANE_CAPACITY <= 255u,
+	"flight lane capacity must fit the queue's uint8_t counter");
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -93,6 +99,28 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 		const router_params_t* params);
 
 /**
+ * @brief Pushes a flight token onto @p lane and wakes its server on success (aircraft stages:
+ * no routing, no telemetry — the aircraft stages have a single lane each).
+ *
+ * @return the queue status, QUEUE_STATUS_FULL when the lane already holds its capacity
+ */
+queue_status_e lane_push_flight(lane_t* lane, flight_t* flight);
+
+/**
+ * @brief Forwards a flight token to @p lane, waiting out a full lane as lane_forward_passenger
+ * does for passengers.
+ */
+void lane_forward_flight(lane_t* lane, flight_t* flight);
+
+/**
+ * @brief Waits for a flight token, then pops its pointer under the lane mutex (the flight
+ * counterpart of lane_take_passenger, for aircraft stages).
+ *
+ * @return true if a flight was taken, false if shutdown was requested on an empty lane
+ */
+bool lane_take_flight(lane_t* lane, flight_t** flight);
+
+/**
  * @brief Serves one passenger on @p lane: draws a service time, waits it out and stamps the lane.
  *
  * @return the service duration in ticks, so the caller can log it with the passenger's context
@@ -100,10 +128,23 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 tick_t lane_serve(lane_t* lane);
 
 /**
- * @brief Initialises lane synchronisation, queues and mean service durations.
+ * @brief As lane_serve, but the drawn service time is capped at @p cap_ms instead of five times
+ * the lane's mean. The aircraft stages use it because their caps are not a multiple of their
+ * means (taxi and runway values in their own headers).
+ *
+ * @return the service duration in ticks
  */
-void stage_init_lanes(lane_t* lanes, passenger_t* (*buffers)[STAGE_LANE_CAPACITY],
-		uint8_t lane_count, float mean_service_ms);
+tick_t lane_serve_capped(lane_t* lane, float cap_ms);
+
+/**
+ * @brief Initialises lane synchronisation, queues and mean service durations.
+ *
+ * @param buffers: @p lane_count lane buffers, each @p lane_capacity pointers long and
+ * contiguous (passenger stages pass their passenger_t* arrays, aircraft stages their flight_t*
+ * arrays; the queue only ever stores the pointers)
+ */
+void stage_init_lanes(lane_t* lanes, void* buffers, uint8_t lane_count, float mean_service_ms,
+		uint8_t lane_capacity);
 
 /**
  * @brief Starts one server thread per lane using @p server.
