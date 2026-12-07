@@ -263,3 +263,100 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 )
+
+# Front-end modules that need no graphics library run in every build.
+set(GUI_TEST_INCLUDES
+	${CMAKE_SOURCE_DIR}/src
+	${CMAKE_SOURCE_DIR}/src/backend
+	${CMAKE_SOURCE_DIR}/src/frontend
+	${CMAKE_SOURCE_DIR}/src/frontend/sim
+)
+
+add_cmock_test(
+	NAME test_gui_store
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_store.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_derive
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_derive.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_derive.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_link
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_link.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_link.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_net
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_net.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_net.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_link.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_derive.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_sim_scenario
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_sim_scenario.c
+		${CMAKE_SOURCE_DIR}/src/frontend/sim/sim_scenario.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_anim
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_anim.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_anim.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_font
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_font.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_font.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_gui_app
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_app.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_app.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_anim.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_derive.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_layout.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_link.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${GUI_TEST_INCLUDES}
+)

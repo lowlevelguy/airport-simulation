@@ -26,8 +26,66 @@ record contract); they now follow the protocol decisions of section 6 of the bro
   the back end subtracts it from service time); message list settled except aircraft and arrivals.
 - **Checked:** GUI build on the Memory platform and all 14 tests pass after merging the `src/frontend`
   rename; `gui_checks.py` passes.
-- **Still missing:** the front end itself (only the scaffold exists: backend, layout, palette,
-  golden smoke test). The prompt for an implementing agent was written but not run on this branch.
+- **Merged with the front end implementation** pushed to `gui` by the orchestrated agent in the
+  meantime (next entry); this entry's build and test check was run on the scaffold before that merge.
+
+---
+
+## 2026-12-06 — Front end implemented (modules, transport, feed, views)
+
+Built by an orchestrator with implementer subagents on disjoint files, merged into `gui` one
+module at a time; an independent verifier (which had not seen the code) checked store, derive,
+anim and layout and found 8 bugs, all fixed with regression tests.
+
+- **Modules** (`src/frontend/`): `gui_store` (model: flights, passengers, 30 lane FIFOs, seq
+  tracker), `gui_derive` (flight state, countdowns, stats, missed rule, banners, flow meters),
+  `gui_link` (LIVE/STALLED/LOST, displayed tick), `gui_net` (non-blocking `AF_UNIX`
+  `SOCK_DGRAM` receiver, polled once per frame on the main thread, so no locks), `gui_anim`
+  (hop rule, walks, ghosts), `gui_layout` (queue pitch, bays, serpentine, hit boxes),
+  `gfx_raylib`/`gui_font`/`gui_draw` (the only raylib caller; all art in code), `gui_app`,
+  `gui_hud`, `gui_views` + one file per view, `main.c`; `sim/` holds the synthetic scenario and
+  the `sim_feed` sender.
+- **Stage numbering** 0..4 = check-in, passport, security, gate area, boarding (gap 1).
+- **Snapshots:** clear assignments and lanes, keep counters of flights listed again; evict
+  unlisted flights first when the table is full; keep an unrouted passenger once (it cannot be
+  listed; gap 11); a backwards `seq` is a sender restart, not 65k drops.
+- **Shared check-in groups:** a lane belongs to the group holder whose check-in is still open
+  (earliest departure), else the latest departure (`gui_store_flight_of_group`).
+- **Missed:** derived from the deadlines, sticky (gap 4). **In service:** lane head while the
+  stage is open (gap 5). **Boarded:** removals from a boarding head.
+- **Link:** `LOST` before any packet; `STALLED` after 300 ms without a tick change; `LOST` 300 ms
+  after the last packet; the tick freezes at the last received value when not live, so a run
+  that ends by losing its sender renders deterministically.
+- **Animation:** walks are linear, slot shifts ease out; a passenger first learnt from a
+  snapshot snaps; `gui_anim_reset_view` snaps everyone on the next frame.
+- **Assets:** none downloaded; sprites, tiles and font are pixel maps ported from
+  `gui_mockup.py` (0 differing pixels for the passenger sheet).
+- **Socket security:** the front end's socket is created owner-only (umask 0077) and a file
+  at the path is unlinked only when it is a socket of the same user.
+- **Synthetic feed:** `sim_feed --socket P --speed X` binds `P.simfeed` (shown as `SIM FEED`);
+  22 s scenario, 4 flights, a snapshot every 2 s, one deliberately dropped update (seq 27) that
+  produces an unknown-flight passenger, a heartbeat-only tail. `airport_gui --scene --at MS`
+  runs the same scenario in-process at a fixed 20 ms frame for golden images.
+- **Protocol gaps** recorded in `docs/gui/protocol-gaps.md` (11 items); wire format unchanged.
+- **Disk:** the C: drive filled up mid-run (WSL disk image 51.8 GB, partly from per-agent
+  build directories under `~/ab`) and WSL stopped; after the user freed space the run went on
+  with four fixed build directories sharing one raylib download.
+- **Integration:** `gui_derive_apply()` evaluates the missed rule at each datagram's own tick
+  (before an update, after any packet); without it the live run counted one missed passenger
+  fewer than the in-process run, because a frame can receive the deadline and the removal
+  together. The scenario announces flights 240 minutes ahead (gap 9). `--scene --at` draws only
+  its last second (every animation is shorter), so golden runs take about 2 s.
+- **Tests:** golden images of views 1-5 at the busy moment, a pinned inspector and the frozen
+  end of the run (`tests/gui/golden/scene_*.png`, `tests/gui/gui_golden.sh`, rewritten with
+  `SIM_GUI_UPDATE_GOLDEN=1`), and `gui_e2e` (`tests/gui/gui_e2e.sh`): `sim_feed` over the socket
+  to a headless `airport_gui --exit-when-lost`, whose state dump and last frame must equal the
+  in-process run's. `.gitattributes` keeps `*.sh` LF.
+- **Second verification** (views, HUD, app, transport, feed): no crash or sanitizer report,
+  malformed datagrams leave the model untouched; fixed: the check-in view's shared-group lookup,
+  stale banners (dropped once their event has passed), banners firing twice after a rewind
+  (high-water tick), the inspector's WAIT field, the bottom strip's latest event, Esc/Tab
+  clearing the selection, and the gate bays' parked noses. Recorded instead of changed: the
+  `SIM FEED` tag placement and the countdown labels (plan section 9).
 
 ---
 
