@@ -4,6 +4,20 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft plan revised: independent paths, sourced parameters
+
+Review reversed the pairing proposal (former D1): arrival and departure aircraft are independent
+paths as drawn, so turnaround, gate occupancy and the gate token are gone. The revised plan
+paces arrivals with one feeder thread in the driver, hands departures to taxi-out from the
+existing flight timeline at gate close, and needs no aircraft runtime module. Parameter values
+were researched instead of guessed: landing separation 100 s (~36 landings/h), takeoff
+separation 120 s (ICAO Doc 4444 departure wake floor), landing ROT mean 55 s and takeoff ROT
+mean 90 s (published AIP standards; measured means 52.4 s / 95.4 s), taxi-in mean 6.2 min and
+taxi-out mean 10 min unimpeded (EUROCONTROL CODA 2019 ECAC means 6.2 / 13.4 min, the latter
+including ~4.2 min of runway queueing that this simulation models separately). Arrival flights
+are separate `flight_t` records (IDs from offset 128, gate groups rotated) with scheduled
+landing ticks at least the landing separation apart. `docs/iteration-2/aircraft.md` rewritten.
+
 ## 2026-12-07 — aircraft track plan elaborated from the global architecture diagram
 
 Read the global architecture diagram (Backend page) visually and rewrote
