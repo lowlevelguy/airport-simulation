@@ -25,6 +25,34 @@
 #define GUI_LOCATION_LANE(loc)		((uint8_t)((loc) >> 4))
 #define GUI_LOCATION_REMOVED		(0xFFu)		// the passenger left (boarded, missed, went home)
 
+// The airport as the wire sees it. Both sides include this header, so the stage numbers, the lane
+// counts, the deadlines and the socket path cannot drift apart.
+#define GUI_FLIGHTS				4		// active departing flights = gates = tag slots 0..3
+#define GUI_GATES				4
+#define GUI_CHECKIN_LANES		12		// 3 per flight: lanes 3 * group .. 3 * group + 2
+#define GUI_PASSPORT_LANES		6
+#define GUI_SECURITY_LANES		4
+
+typedef enum {
+	GUI_STAGE_CHECKIN = 0,		// lanes 0..11
+	GUI_STAGE_PASSPORT = 1,		// lanes 0..5
+	GUI_STAGE_SECURITY = 2,		// lanes 0..3
+	GUI_STAGE_LOUNGE = 3,		// gate waiting area: lane = gate
+	GUI_STAGE_BOARDING = 4,		// boarding lane: lane = gate
+	GUI_STAGE_COUNT,
+} gui_stage_e;
+
+// Deadlines of a flight, in ticks before its scheduled departure (iteration 1 plan, SRS 5.3)
+#define GUI_TICKS_PER_MIN		(60000 / SIMULATION_MS_PER_TICK)	// 120
+#define GUI_T_CHECKIN_OPEN		(180 * GUI_TICKS_PER_MIN)
+#define GUI_T_CHECKIN_CLOSE		(60 * GUI_TICKS_PER_MIN)
+#define GUI_T_BOARD_OPEN		(40 * GUI_TICKS_PER_MIN)
+#define GUI_T_GATE_CLOSE		(15 * GUI_TICKS_PER_MIN)
+
+// Where the front end binds its datagram socket and the back end sends (the front end can
+// override it with --socket)
+#define GUI_SOCKET_PATH			"/tmp/airport_gui.sock"
+
 
 /* Types -----------------------------------------------------------------------------------------*/
 typedef enum {

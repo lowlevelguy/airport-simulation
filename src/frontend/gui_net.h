@@ -19,7 +19,6 @@
  */
 
 /* Constants -------------------------------------------------------------------------------------*/
-#define GUI_SOCKET_PATH			"/tmp/airport_gui.sock"	// default; the back end must agree
 #define GUI_SIM_FEED_SUFFIX		".simfeed"
 #define GUI_NET_PATH_MAX		108		// sizeof(sockaddr_un.sun_path) on Linux
 #define GUI_NET_BUF				65536	// largest datagram read; longer ones are discarded

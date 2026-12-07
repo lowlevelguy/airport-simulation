@@ -14,12 +14,6 @@
  */
 
 /* Constants -------------------------------------------------------------------------------------*/
-#define GUI_TICKS_PER_MIN		(60000 / SIMULATION_MS_PER_TICK)	// 120
-#define GUI_T_CHECKIN_OPEN		(180 * GUI_TICKS_PER_MIN)	// before departure
-#define GUI_T_CHECKIN_CLOSE		(60 * GUI_TICKS_PER_MIN)
-#define GUI_T_BOARD_OPEN		(40 * GUI_TICKS_PER_MIN)
-#define GUI_T_GATE_CLOSE		(15 * GUI_TICKS_PER_MIN)
-
 #define GUI_BANNER_TEXT			40		// bytes, including the terminator
 #define GUI_MAX_BANNERS			8		// ring of banners waiting or shown
 #define GUI_BANNER_MS			2500	// real time a banner is shown

@@ -16,11 +16,7 @@
 
 /* Constants -------------------------------------------------------------------------------------*/
 // Capacities the views are hand-fitted to (docs/gui/frontend-plan.md, sections 4 and 6.2)
-#define GUI_FLIGHTS				4		// active departing flights = gates = tag slots 0..3
-#define GUI_GATES				4
-#define GUI_CHECKIN_LANES		12		// 3 per flight: lanes 3 * group .. 3 * group + 2
-#define GUI_PASSPORT_LANES		6
-#define GUI_SECURITY_LANES		4
+// (flights, gates, lanes per stage and the stage numbers are in gui_protocol.h)
 #define GUI_LANES				30		// lane records over all stages, see gui_store_lane_index()
 #define GUI_MAX_PAX				240		// 4 flights of at most 60 passengers
 #define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created ones
@@ -29,25 +25,8 @@
 #define GUI_SLOT_UNKNOWN		8u		// tag slot of a passenger whose flight is not known
 #define GUI_LOC_UNROUTED		0xFEu	// created, not routed to a lane yet (never on the wire)
 
-// Check-in closes this many ticks before departure: gui_derive's GUI_T_CHECKIN_CLOSE (asserted
-// equal there), repeated here because gui_store.h cannot include gui_derive.h
-#define GUI_STORE_T_CHECKIN_CLOSE	(60 * (60000 / SIMULATION_MS_PER_TICK))
-
 
 /* Types -----------------------------------------------------------------------------------------*/
-/**
- * Stage of a location (its low nibble). The wire does not define these values yet
- * (docs/gui/protocol-gaps.md); the front end assumes the pipeline order of the iteration 1 plan.
- */
-typedef enum {
-	GUI_STAGE_CHECKIN = 0,		// lanes 0..11
-	GUI_STAGE_PASSPORT = 1,		// lanes 0..5
-	GUI_STAGE_SECURITY = 2,		// lanes 0..3
-	GUI_STAGE_LOUNGE = 3,		// gate waiting area: lane = gate
-	GUI_STAGE_BOARDING = 4,		// boarding lane: lane = gate
-	GUI_STAGE_COUNT,
-} gui_stage_e;
-
 typedef struct {
 	bool used;
 	uint8_t id;					// wire flight_id
@@ -212,7 +191,7 @@ int32_t gui_store_flight_at_gate(const gui_store_t* store, uint8_t gate);
  *
  * @details Two flights may hold one group (the next one is assigned before the previous one
  * departs). The group serves, among them, the one with the earliest departure whose check-in has
- * not closed yet (more than GUI_STORE_T_CHECKIN_CLOSE ticks before departure); when none is
+ * not closed yet (more than GUI_T_CHECKIN_CLOSE ticks before departure); when none is
  * still open, the one with the latest departure. Used by the store (the flight of a passenger
  * first seen in a check-in lane) and by gui_derive (check-in server LEDs).
  */

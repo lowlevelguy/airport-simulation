@@ -7,6 +7,24 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-07 — Shared constants moved into the protocol header
+
+`gui_protocol.h` now holds what both sides must agree on (protocol gaps 1, 6 and 7): the stage
+numbers (`gui_stage_e`), flights, gates and lanes per stage, the deadlines `GUI_T_CHECKIN_OPEN`,
+`GUI_T_CHECKIN_CLOSE`, `GUI_T_BOARD_OPEN`, `GUI_T_GATE_CLOSE`, `GUI_TICKS_PER_MIN`, and
+`GUI_SOCKET_PATH`. The front end's own copies were removed (and the static assert that kept two
+copies of the check-in deadline equal). GUI build on the Memory platform: no warnings, 30 of 30
+tests pass.
+
+- **Snapshots and walking-in passengers (gap 11):** a snapshot sends `PASSENGER_CREATED` for
+  passengers created but not yet routed, as agreed earlier ("publish created passengers as long as
+  they haven't been routed yet"), so they are not removed as absent. The store already handled it.
+- **Counters (gap 3):** accepted as "seen by this front end", the back end has its own metrics.
+- **Open, waiting for the user:** `N` on the wire (a `FLIGHT_SIZE` element), and the rule that a
+  passenger stays in its lane on the wire until it leaves (gaps 2, 4 and 5).
+
+---
+
 ## 2026-12-07 — Plans reconciled with the protocol
 
 Documentation only. `plan.md` section 7 and `frontend-plan.md` section 6 still described the old

@@ -725,7 +725,7 @@ int32_t gui_store_flight_of_group(const gui_store_t* store, uint8_t group, tick_
 			continue;
 		}
 		int32_t d = store_tick_diff(f->departure, now);
-		if (d > GUI_STORE_T_CHECKIN_CLOSE) {
+		if (d > GUI_T_CHECKIN_CLOSE) {
 			if ((open < 0) || (d < open_d)) {
 				open = i;
 				open_d = d;
