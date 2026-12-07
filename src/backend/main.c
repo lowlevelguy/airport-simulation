@@ -1,42 +1,63 @@
-#include <stdio.h>
-#include <pthread.h>
-#include <time.h>
+#include <stdbool.h>
+#include <stdlib.h>
 
 #include "clock.h"
+#include "flight_generator.h"
+#include "log.h"
+#include "simulation.h"
+#include "stages/stages.h"
+#include "telemetry.h"
 
-void* thread_func(void* params) {
-	(void)params;
 
-	tick_t before_ticks, after_ticks;
-	struct timespec before, after;
-	for (int i = 40; i <= 320; i *= 2) {
-		clock_gettime(CLOCK_MONOTONIC, &before);
-		before_ticks = clock_get_tick_count();
-		
-		clock_set_alarm(i);
+/* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Runs one simulation with telemetry, clock and stages, then tears them down.
+ *
+ * The clock thread runs free for the life of the process (there is no clock teardown), so it is
+ * started once and left running.
+ *
+ * @return @c true when every scheduled flight ran to its gate close, @c false otherwise
+ */
+static bool run_simulation(void) {
+	clock_init();
 
-		after_ticks = clock_get_tick_count();
-		clock_gettime(CLOCK_MONOTONIC, &after);
-
-		long dur =
-			(after.tv_sec - before.tv_sec) * (long)1e6 + (after.tv_nsec - before.tv_nsec) / 1000;
-
-		printf("[i=%d] Waited: %d ticks. %s. And %ld us. %s.\n",
-				i, after_ticks - before_ticks,
-				(after_ticks - before_ticks == i) ? "As expected" : "Unexpected",
-				dur, (dur == i * 6250) ? "As expected" : "Unexpected");
+	telemetry_config_t telemetry;
+	telemetry_config_default(&telemetry);
+	if (telemetry_init(&telemetry) != TELEMETRY_STATUS_OK) {
+		LOG_ERROR("cannot initialise telemetry");
+		return false;
 	}
 
-	return NULL;
+	stages_init();
+
+	bool ok = false;
+	if (telemetry_start() != TELEMETRY_STATUS_OK) {
+		LOG_ERROR("cannot start the telemetry sender");
+	} else {
+		flight_generator_config_t schedule;
+		flight_generator_config_default(&schedule);
+		ok = (simulation_run(&schedule) == SIMULATION_STATUS_OK);
+	}
+
+	stages_deinit();
+	(void)telemetry_stop();
+	(void)telemetry_deinit();
+	return ok;
 }
 
 
+/* Public functions ------------------------------------------------------------------------------*/
 int main(void) {
-	pthread_t th;
+	log_config_t log_config;
+	log_config_default(&log_config);
+	if (log_init(&log_config) != LOG_STATUS_OK) {
+		return EXIT_FAILURE;
+	}
 
-	clock_init();	
-	pthread_create(&th, NULL, thread_func, NULL);
-	pthread_join(th, NULL);
-
-	return 0;
+	const bool ok = run_simulation();
+	if (ok == false) {
+		LOG_ERROR("simulation did not complete");
+	}
+	(void)log_deinit();
+	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

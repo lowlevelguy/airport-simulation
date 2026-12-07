@@ -28,15 +28,24 @@ void stages_init(void);
  * into the gate lane at the boarding profile rates until T-15.
  *
  * @param flight: flight whose gate waiting area to feed
+ *
+ * @return @c true if the feeder thread was created, @c false otherwise
  */
-void stages_start_gate_feeder(flight_t* flight);
+bool stages_start_gate_feeder(flight_t* flight);
 
-#ifdef BUILD_TESTING
+/**
+ * @brief Joins @p flight's gate feeder and releases its gate slot for reuse.
+ *
+ * @param flight: flight whose gate feeder to join
+ *
+ * @return @c true if the slot is free, @c false if the join failed and the feeder may still run
+ */
+bool stages_join_gate_feeder(flight_t* flight);
+
 /**
  * @brief Stops the started servers, drains their queues downstream and releases stage resources.
  * Security completions are handed to each passenger's flight gate waiting area.
  *
- * @note Test-only: production has no teardown path.
+ * @note Call it after the simulation has returned and before telemetry is stopped.
  */
 void stages_deinit(void);
-#endif /* BUILD_TESTING */

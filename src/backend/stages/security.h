@@ -18,9 +18,7 @@ extern stage_t departure_security_stage;
  */
 void security_init(void);
 
-#ifdef BUILD_TESTING
 /**
  * @brief Stops the security servers and releases their lane resources.
  */
 void security_deinit(void);
-#endif /* BUILD_TESTING */

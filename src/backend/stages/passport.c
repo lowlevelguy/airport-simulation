@@ -6,6 +6,7 @@
 #include "passport.h"
 #include "random.h"
 #include "security.h"
+#include "telemetry.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
@@ -26,9 +27,9 @@ static void* passport_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		lane_serve(lane);
-		LOG_DEBUG("passport served passenger %u (flight %u), forwarding to security",
-			(unsigned)passenger->id, (unsigned)passenger->flight->id);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("passport served passenger %u (flight %u) in %u ticks, forwarding to security",
+			(unsigned)passenger->id, (unsigned)passenger->flight->id, (unsigned)service);
 		lane_forward_passenger(&departure_security_stage, passenger, NULL);
 	}
 
@@ -40,6 +41,7 @@ static void* passport_server(void* params) {
 stage_t departure_passport_stage = {
 	.lanes = departure_passport_lanes,
 	.lane_count = STAGE_DEPARTURE_PASSPORT_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_PASSPORT,
 	.router = router_policy_least_populated_lane,
 };
 
@@ -52,10 +54,8 @@ void passport_init(void) {
 	stage_start_servers(&departure_passport_stage, passport_server);
 }
 
-#ifdef BUILD_TESTING
 void passport_deinit(void) {
 	stage_request_stop(&departure_passport_stage);
 	stage_join_servers(&departure_passport_stage);
 	stage_deinit_lanes(&departure_passport_stage);
 }
-#endif /* BUILD_TESTING */

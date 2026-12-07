@@ -1,10 +1,15 @@
 #include "unity.h"
 
 #include "flight.h"
+#include "clock.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
 static flight_t flight;
+
+tick_t clock_get_tick_count(void) {
+	return 0u;
+}
 
 
 /* Unit tests -----------------------------------------------------------------------------------*/

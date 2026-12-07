@@ -53,6 +53,7 @@ typedef enum {
 typedef struct stage {
 	lane_t* lanes;
 	uint8_t lane_count;
+	uint8_t telemetry_stage;
 
 	/**
 	 * @brief Routes @p passenger to one of the lanes in @p stage, in accordance with the routing
@@ -93,8 +94,10 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 
 /**
  * @brief Serves one passenger on @p lane: draws a service time, waits it out and stamps the lane.
+ *
+ * @return the service duration in ticks, so the caller can log it with the passenger's context
  */
-void lane_serve(lane_t* lane);
+tick_t lane_serve(lane_t* lane);
 
 /**
  * @brief Initialises lane synchronisation, queues and mean service durations.
@@ -141,8 +144,7 @@ router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params);
 
 
-#ifdef BUILD_TESTING
-/* Test-only teardown ----------------------------------------------------------------------------*/
+/* Teardown --------------------------------------------------------------------------------------*/
 /**
  * @brief Requests lane shutdown and wakes any server blocked on an empty queue.
  */
@@ -157,4 +159,3 @@ void stage_join_servers(stage_t* stage);
  * @brief Releases queue and lane synchronisation resources for @p stage.
  */
 void stage_deinit_lanes(stage_t* stage);
-#endif /* BUILD_TESTING */

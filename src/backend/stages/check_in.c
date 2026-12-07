@@ -6,6 +6,7 @@
 #include "log.h"
 #include "passport.h"
 #include "random.h"
+#include "telemetry.h"
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
@@ -74,9 +75,9 @@ static void* check_in_server(void* params) {
 				break;
 		}
 
-		lane_serve(lane);
-		LOG_DEBUG("check-in served passenger %u (flight %u), forwarding to passport",
-			(unsigned)passenger->id, (unsigned)passenger->flight->id);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("check-in served passenger %u (flight %u) in %u ticks, forwarding to passport",
+			(unsigned)passenger->id, (unsigned)passenger->flight->id, (unsigned)service);
 		lane_forward_passenger(&departure_passport_stage, passenger, NULL);
 	}
 
@@ -88,6 +89,7 @@ static void* check_in_server(void* params) {
 stage_t check_in_stage = {
 	.lanes = check_in_lanes,
 	.lane_count = STAGE_CHECK_IN_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_CHECK_IN,
 	.router = router_check_in,
 };
 
@@ -99,10 +101,8 @@ void check_in_init(void) {
 	stage_start_servers(&check_in_stage, check_in_server);
 }
 
-#ifdef BUILD_TESTING
 void check_in_deinit(void) {
 	stage_request_stop(&check_in_stage);
 	stage_join_servers(&check_in_stage);
 	stage_deinit_lanes(&check_in_stage);
 }
-#endif /* BUILD_TESTING */

@@ -5,6 +5,284 @@ Newest first.
 
 ---
 
+## 2026-12-07 — application entry point
+
+Added the runnable application that closes iteration 1: `src/backend/main.c` replaces the old
+clock demo, and the CMake file now defines the `Airport_Simu` executable from every back-end
+source plus `gui_protocol.c` in every preset (the `BUILD_TESTING=OFF` placeholder is gone). The
+entry point initialises logging, starts the clock, initialises telemetry and the stages, starts
+the telemetry sender, runs the default simulation driver, then tears the stages and telemetry
+down and reports the driver's outcome as the exit status. The clock thread has no teardown: it is
+detached and runs until the process exits, which SAD-06 records.
+
+The stage teardown was test-only (`#ifdef BUILD_TESTING` in `stage.[ch]`, the four stage
+modules, `gate.[ch]` and `stages.[ch]`). It is now part of the production build; the gate
+internals used only by tests (`gate_take`, `gate_shuffle`, `gate_size`, `gate_abandon`) stay
+guarded.
+
+Verified: the app builds warning-free in the debug preset and with `BUILD_TESTING=OFF`; at real
+speed it starts and keeps running (killed after 5 s as expected); at a 100x clock multiplier it
+runs the full default schedule to completion in 7.6 s (exit 0), writing the CSV event log; under
+valgrind memcheck it reports `ERROR SUMMARY: 0 errors` and no leaks. All five presets pass 22/22.
+
+---
+
+## 2026-12-07 — passenger arena, service-time log and metrics script
+
+**Passenger arena.** `flight_runtime` no longer stores 60 passenger records per runtime.
+A file-scope arena of `FLIGHT_RUNTIME_PASSENGER_CHUNKS` (8) chunks holds them: a flight takes a
+chunk at init and keeps it for the rest of the run, and init fails with `INVALID` when the arena
+is empty. Returning a chunk at join and reusing it was tried first, but helgrind caught the
+reuse racing with a stage server that still held a pointer into the chunk (a straggler of a
+closed flight is abandoned while a new flight initialises its passengers), so chunks are never
+reused within a run. The arena therefore caps a run at 8 flights, matching `SIMULATION_MAX_FLIGHTS`,
+and a test-only `flight_runtime_reset_arena()` clears it between test cases. A failed init or
+timeline creation releases the chunk, since no stage ever saw those passengers.
+`test_flight_runtime` covers exhaustion, the no-reuse-after-join rule and the reset.
+
+**Departure grid.** The flight generator now places departures on a 30-minute grid anchored at
+`earliest_departure`, and with a configurable chance a flight shares the previous flight's tick
+when a fifth concurrent flight still fits (`departure_granularity`, `coincidence_percent`).
+`test_flight_generator` checks the grid on a shifted horizon, full coincidence, and rejects a
+zero granularity or a percentage above 100.
+
+**Service-time log.** `lane_serve()` returns the service duration it drew, and each server logs
+it through the log module with the passenger's context (`LOG_DEBUG` in check-in, passport and
+security; the gate's existing `LOG_INFO` gained the duration). Telemetry is untouched. The lines
+only appear when the logger is initialised at DEBUG level in a non-`NDEBUG` build.
+
+**Metrics script.** `tools/metrics.py` (SRS-F-06) reads the CSV event log and optionally the
+service log. Queue occupancy and maximum length come from `stage_entry`/`stage_exit` rows; a
+passenger's wait is `stage_exit - stage_entry` minus the lane's service time (the gate waiting
+area has no lane service, so its queue time is the wait). Queues whose occupancy does not return
+to zero are reported as unbalanced, which is where the late events dropped after a flight closes
+show up.
+
+**Plan.** SDD-16 records the arena; SDD-22 documents the lane mechanics that shipped (blocking
+wait on a condition variable, lock-free length snapshot, optimistic lane choice with per-lane
+push and retry); SAD-03 now matches the code; SAD-06 states the clock contract (single tick
+writer, 64 shared alarm slots, advisory wake-ups, free-running 16-bit clock); SDD-11 is confirmed
+and SDD-12 is marked for refinement toward 30-minute departure spacing. The GUI protocol gaps
+moved to Deferred.
+
+---
+
+## 2026-12-07 — simulation driver (`simulation.[ch]`)
+
+Added the driver that the plan was missing between the schedule and the per-flight runtime:
+`src/backend/simulation.[ch]`, with one entry point, `simulation_run(config)`. It generates the
+schedule with `flight_generator_generate`, then takes the flights in departure order: it waits
+for the flight's check-in opening (T-180), joins the previous flight that used the same lane
+group, and starts that flight's `flight_runtime`. The run ends when every flight's runtime is
+joined. The schedule and the runtimes live in file-scope static storage for the whole run, as
+the stage servers keep pointers into them (SDD-15, SDD-21). A process runs one simulation: a
+second `simulation_run` returns `INVALID` instead of clearing storage the stage servers may
+still reference and reusing flight identifiers that telemetry has already seen. An invalid
+generator configuration is mapped to `INVALID`; only a schedule that cannot fit is
+`SCHEDULE_ERROR`.
+
+The lane group is the scarce resource: one check-in lane group, one gate slot and one telemetry
+flight slot per group index, so the driver joins the previous flight of a group before the next
+one starts. The generator already guarantees that the previous flight's gate has closed by then.
+
+**Flight lifecycle moved to the runtime.** `flight_init` used to announce the flight to
+telemetry, but the flight generator creates every flight of the schedule up front, and telemetry
+holds one live flight per group: with the default schedule of 8 flights over 4 groups, the fifth
+`flight_init` aborted the process. `flight_init` is now a plain constructor, and the flight
+runtime tells telemetry that its flight becomes live when the timeline starts and that it
+closes when the timeline ends. A flight is therefore reported exactly while it is active, and
+the group's telemetry slot is free before the next flight in that group starts.
+
+**Telemetry tolerates released passengers.** `telemetry_flight_finished` releases the flight's
+passengers, but some of them are still queued upstream when the gate closes, and they are
+observed again when the queues drain. Those observations returned `STATE_ERROR`, which the
+callers turn into `abort()`. `telemetry_passenger_moved` and `telemetry_passenger_removed` now
+ignore an observation of a passenger whose flight has closed and released it, and log it at
+debug level; an observation of a passenger that was never tracked is still an error. The event
+log loses the late stage events of those passengers (a handful per flight at most).
+
+Added `tests/flight/test_simulation.c` and its target: an invalid configuration and a schedule
+that cannot fit are rejected, the whole schedule of 8 flights runs with every lane group reused
+and every flight reported in the CSV event log (a second run is rejected), a worker that cannot
+be created is reported as a thread error, and a clock that refuses the driver's alarm is reported
+as a clock error. The fake clock is guarded by a mutex
+instead of C11 atomics: helgrind cannot model the atomics and reported the concurrent access of
+the stage workers as a data race. The integration test also checks that every flight starts no
+earlier than its T-180 opening, that a reused lane group's predecessor is closed in the CSV
+before its successor is created, and that one passenger has a complete CSV trace from creation
+to a terminal event. Separate cases inject a worker clock failure, a runtime-init failure and a
+worker-creation failure after a flight has started, checking that the started flight is joined.
+`tests/telemetry/test_telemetry.c` now announces its flight explicitly, since `flight_init` no
+longer does, and covers the new rule that the observations of a closed flight's passengers are
+ignored while an untracked passenger of a live flight is still an error.
+
+Debug/asan/tsan/valgrind/helgrind all 21/21, the new test stable over 550 native runs, the
+strict `-Werror` module compile clean and `git diff --check` clean.
+
+**Real-clock and GUI integration test.** Added `tests/flight/test_realtime_gui.c` and its target:
+it runs the driver with the real clock thread and a real telemetry sender over a bound UNIX
+datagram socket, then decodes every received datagram, checks that update/snapshot packets
+arrive with no malformed ones, and checks the CSV event log for one flight created and finished.
+The flight is scheduled with a horizon that forces a departure just after its check-in opening,
+and the clock multiplier is overridden to 8000 (20x faster than the default) so the test runs in
+under three seconds; `REALTIME_TO_SIMULATION_MULTIPLIER` in `clock.h` is now guarded so a target
+can override it. The telemetry snapshot and heartbeat periods are long, so the sender only
+wakes for events: helgrind flags the glibc condition-variable wake on a timed wait as a
+"dubious" broadcast, which is a false positive in glibc's internal condvar code, and the test
+does not need periodic packets.
+
+All five presets (debug, asan, tsan, valgrind, helgrind) pass 22/22, and the new test passed 30
+repeated native runs.
+
+Left for later: the application entry point that calls the driver (the CMake file still defines
+no executable), and a production teardown path for the stages.
+
+---
+
+## 2026-12-07 — runtime coordinator (`flight_runtime.[ch]`)
+
+Added the per-flight runtime the plan deferred: `src/backend/flight_runtime.[ch]`,
+the lifecycle glue for one flight. `flight_runtime_init` creates the flight's
+passenger records and check-in arrival schedule through `passenger_generator_init`;
+`flight_runtime_start` spawns one flight-timeline thread that starts the passenger
+generator and the flight's gate feeder, joins the generator, then joins the feeder at
+gate close; `flight_runtime_join` returns the timeline's result. The runtime owns the
+passenger storage (SDD-15) and references the caller's flight; per-flight accounting
+stays with telemetry (SDD-03), so this resolves the SAD-05 thread-count question as one
+flight-timeline thread per active flight (new SDD-20).
+
+The gate feeder had no production join, so its gate slot could never be reused after a
+flight closed: added `gate_feeder_join` / `stages_join_gate_feeder` (and factored
+`gate_feeder_join_group`, now shared with `gate_stage_deinit`). Both `gate_feeder_start`
+and the new join now return whether the thread was created/joined; the timeline maps a
+failure to `THREAD_ERROR` instead of reporting success with a missing or still-running
+feeder.
+
+Added `tests/flight/test_flight_runtime.c` (init guards, ordered one-shot lifecycle,
+full run, gate-feeder create failure, lane-group reuse after join) and its target. One
+defect surfaced during testing: `flight_runtime_start` did not reject a call after
+`join`, so the timeline could be replayed; rejected on `finished` as well.
+
+Two reviewers then audited the change. Fixes applied:
+
+- **`gate_shuffle` on a reused gate slot** (`gate.c`, pre-existing, newly reachable
+  because the new join lets a group be reused): it assumed the ring's live window
+  starts at index 0 and permuted `ring_buffer[0..count)`, which asserts in debug and
+  corrupts the queue in release once the area has been popped from. It now permutes the
+  live window across the ring wrap. New `test_deadlines` case
+  `test_gate_shuffle_after_a_pop_keeps_live_passengers` (16 shuffle rounds).
+- **Gate-close boundary** (`security.c`): security added to the waiting area while
+  `remaining >= T-15` while the feeder stops at T-15, so a passenger clearing security
+  exactly at the close could be stranded (and, on reuse, drained by the next flight).
+  The check is now `remaining <= T-15`.
+- **Runtime lifetime contract** (`flight_runtime.h`): documented that `join` is not a
+  storage-quiescence barrier — the shared servers may still hold pointers into the
+  runtime's passengers and the flight, so the runtime is one-shot and its storage must
+  not be freed or reused during the run.
+- A `pthread_join` failure now finishes the runtime's lifecycle so it cannot be
+  re-joined, and the `@return` docs list every status.
+
+Removed a `CLOCK_ERROR` runtime test as written: with the fake clock the feeder thread
+can advance time past the generator's first arrival before the generator runs, so the
+generator skips its alarm and returns `OK`; the mapping is not deterministically
+reachable at runtime level (the generator's `CLOCK_ERROR` stays covered by
+`test_passenger_generator`). Runtime tests that drive the stages now use
+`TEST_PROTECT()` so a failed assertion still runs `stages_deinit()`.
+
+Debug/asan/tsan/valgrind/helgrind all 17/17 (valgrind repeated); strict module compile
+clean.
+
+Committed and rebased onto the telemetry and event-log commits that landed upstream in
+the meantime. The rebase touched `docs/iteration-1/plan.md` only: SAD-05 and SAD-06
+now keep the upstream telemetry wording and add the flight-timeline thread. The
+runtime's test target also had to link `TELEMETRY_SOURCES`, because the stages and the
+passenger generator now call into telemetry. All five presets pass 20/20 after the
+rebase.
+
+---
+
+## 2026-12-06 — flight generator / departure scheduler (`flight_generator.[ch]`)
+
+Added `src/backend/flight_generator.[ch]` to generate a flight schedule for
+iteration 1 (`flight_generator_config_default` and `flight_generator_generate`):
+
+- **Configuration & defaults**: `flight_generator_config_t` exposes `flight_count`
+  (default 8), `min_registrations` / `max_registrations` (default 30..60, SDD-11),
+  `earliest_departure` (default `STAGE_CHECK_IN_OPENS_T_MINUS_TICKS`, so check-in
+  opens at tick `>= 0` and satisfies `passenger_generator_init`), and
+  `horizon_ticks` (default 6 simulated hours, SDD-12). Rejects `NULL` pointers,
+  zero counts/horizons, inverted or oversized registration bounds, departures
+  earlier than T-180, and `tick_t` (`uint16_t`) overflows.
+- **Exact free-tick sweep & slot assignment**: each flight is active over
+  `[T - 180 min, T - 15 min)` (`19800` ticks, SDD-04). Rather than rejection
+  sampling (which can stall when the horizon grows dense), `flight_generator_scan_free_ticks`
+  performs a single O(k) linear pass over the sorted partial schedule to compute
+  all ticks where `< 4` flights overlap, then picks uniformly from those valid ticks
+  with `random_uniform_uint()`. Once all departures are drawn and sorted ascending
+  in place inside the caller's `flights` buffer (zero stack arrays, `-Wstack-usage=1024`),
+  `flight_generator_assign_group` rotates across groups `0..3` to balance slot
+  utilisation without overlapping active windows, and calls `flight_init()`.
+- **Style & conventions**: `#pragma once`, `extern "C"` guard, `FlightGeneratorStatus_e`
+  (`CamelCase_e` per `.agents/STYLES.md` §4), `//` single-line notes, `STATIC`
+  helpers defined before use, British English Doxygen, and MISRA C:2012 subset.
+
+Added `tests/flight/test_flight_generator.c` (8 tests covering defaults, sorted
+schedule invariants, 16-round concurrency/disjoint-group stress, single-tick 4-slot
+saturation and `CAPACITY_EXCEEDED` on 5-in-1-tick and 13-in-6h with zeroed output,
+shifted horizon + single-flight boundary, fixed `N` bounds including 0 and 60,
+argument/`UINT16_MAX` overflow validation, and `passenger_generator_init` handoff)
+and registered `test_flight_generator` (mocking `clock.h`) in `tests/CMakeLists.txt`.
+Updated `docs/iteration-1/plan.md` §4 and SDD-11/SDD-12.
+
+Verification: all five presets (`debug`, `asan`, `tsan`, `valgrind`, `helgrind`)
+pass 16/16 with zero warnings, plus standalone GCC `-O2 -DNDEBUG` and Clang
+strict checks clean.
+
+---
+
+## 2026-12-06 — passenger module and check-in generator
+
+Added `passenger.[ch]` (a real `passenger_init`) and `passenger_generator.[ch]`:
+the generator creates a flight's N passenger records, draws their check-in arrival
+times from the §5.4 profile (12.5% T-180→T-150, 75% T-150→T-90, 12.5% T-90→T-60)
+via a new global `random_bounded()`, sorts the schedule, then runs a worker that
+routes each passenger into the flight's own check-in lane group at its arrival time
+and counts those it cannot route before T-60 as unrouted. It relies on the existing
+`router_check_in` default (`params == NULL` → the flight's lane group) and the global
+RNG, so no stage module changed and no runtime coordinator was added. `flight.[ch]`
+needed no change.
+
+New `test_passenger_generator`, and a `test_passenger_generator` target in the CMake
+file. Debug/asan/tsan/valgrind/helgrind all 15/15; the modules compile clean under the
+strict warning set. Plan §4 (new `passenger`/`passenger_generator` rows, stage path),
+SAD-02 and SDD-06 updated.
+
+Two reviewers then audited the change. Fixes applied: renamed `missed_count` to
+`unrouted_count` (the generator counts never-routed passengers, not the SDD-08
+missed-at-check-in metric, which the stage/telemetry own); replaced the 1-tick
+busy-poll with a 10 s backoff clamped to close; a failed `init` now leaves a defined
+state (`flight == NULL`) and `start` rejects uninitialised/misused calls; added a
+one-shot `finished` flag so `join`→`start` cannot replay; documented the single-owner,
+join-before-teardown and initialised-stage contracts and the partial counts on a
+non-OK result; added `#include <stdbool.h>` and completed the `@return` docs. New
+tests: clock-error, invalid departure and registration count, failed-init state, and
+one-shot lifecycle (7 tests total). Not fixed here: the pre-existing `clock_set_alarm`
+condition-variable predicate defect in `clock.c`, and no integration test running the
+generator against the real check-in stage and clock.
+
+---
+
+## 2026-12-06 — merge origin/iteration-1 (our stage work wins)
+
+Merged the remote `iteration-1` (seven commits by EladabYoussef) and resolved in favour
+of our six-module stage split: kept `src/backend/main.c` from the remote, deferred the
+remote per-flight runtime stack (`flight_runtime`, `passenger_generator`,
+`boarding_timeline` and their tests) and its SDD-03, and took our side everywhere else.
+The merged tree is our branch plus `main.c`. Committed as the merge `bc88908` and pushed
+to `origin/iteration-1`.
+
+---
+
 ## 2026-12-06 — flight/passenger trimmed to what the stage modules need
 
 Removed the bookkeeping no stage-module logic reads:

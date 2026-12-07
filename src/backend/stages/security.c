@@ -7,6 +7,7 @@
 #include "log.h"
 #include "random.h"
 #include "security.h"
+#include "telemetry.h"
 
 
 /* Private variables -----------------------------------------------------------------------------*/
@@ -27,7 +28,9 @@ static void* security_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		lane_serve(lane);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("security served passenger %u in %u ticks",
+			(unsigned)passenger->id, (unsigned)service);
 		if (passenger->flight == NULL) {
 			LOG_ERROR("security: passenger %u has no flight", (unsigned)passenger->id);
 			abort();
@@ -35,9 +38,9 @@ static void* security_server(void* params) {
 
 		int64_t remaining = (int64_t)passenger->flight->departure_time -
 			(int64_t)clock_get_tick_count();
-		if (remaining < (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
-			// The gate has closed, so no feeder is left to drain the waiting area.
-			LOG_INFO("security: passenger %u for flight %u arrived after the gate closed",
+		if (remaining <= (int64_t)STAGE_GATE_CLOSES_T_MINUS_TICKS) {
+			// The feeder stops at T-15, so no one is left to drain the waiting area.
+			LOG_INFO("security: passenger %u for flight %u arrived at or after the gate close",
 				(unsigned)passenger->id, (unsigned)passenger->flight->id);
 			passenger_abandon(passenger, false);
 			continue;
@@ -60,6 +63,7 @@ static void* security_server(void* params) {
 stage_t departure_security_stage = {
 	.lanes = departure_security_lanes,
 	.lane_count = STAGE_DEPARTURE_SECURITY_LANE_COUNT,
+	.telemetry_stage = GUI_STAGE_SECURITY,
 	.router = router_policy_least_populated_lane,
 };
 
@@ -72,10 +76,8 @@ void security_init(void) {
 	stage_start_servers(&departure_security_stage, security_server);
 }
 
-#ifdef BUILD_TESTING
 void security_deinit(void) {
 	stage_request_stop(&departure_security_stage);
 	stage_join_servers(&departure_security_stage);
 	stage_deinit_lanes(&departure_security_stage);
 }
-#endif /* BUILD_TESTING */

@@ -214,6 +214,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
@@ -227,6 +228,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		LOG_BUILD_LEVEL=LOG_BUILD_LEVEL_RELEASE
@@ -245,6 +247,50 @@ add_cmock_test(
 		Threads::Threads
 )
 
+add_cmock_test(
+	NAME test_gui_protocol
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_gui_protocol.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
+	NAME test_event_log
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_telemetry
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+set(TELEMETRY_SOURCES
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
 
 set(STAGE_SOURCES
 	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
@@ -264,9 +310,11 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING
@@ -284,7 +332,9 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING
@@ -298,8 +348,134 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_passenger_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight_runtime
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
+
+add_cmock_test(
+	NAME test_simulation
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+		-Wl,--wrap=passenger_generator_init
+)
+
+# Runs the driver against the real clock thread and a real telemetry datagram receiver. The
+# multiplier keeps the six-hour-horizon flight short enough for a unit test.
+add_cmock_test(
+	NAME test_realtime_gui
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_realtime_gui.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+		REALTIME_TO_SIMULATION_MULTIPLIER=8000
+	LIBS
+		Threads::Threads
+		m
 )
 
 add_cmock_test(
@@ -311,7 +487,9 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		BUILD_TESTING

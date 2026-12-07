@@ -18,9 +18,7 @@ extern stage_t departure_passport_stage;
  */
 void passport_init(void);
 
-#ifdef BUILD_TESTING
 /**
  * @brief Stops the passport-control servers and releases their lane resources.
  */
 void passport_deinit(void);
-#endif /* BUILD_TESTING */

@@ -29,6 +29,9 @@ typedef struct {
  *
  * @warning Aborts if @p flight is NULL, @p group_index is out of range, or
  * @p registrations_count exceeds @ref FLIGHT_MAX_REGISTRATIONS.
+ *
+ * @note The flight only becomes live when its runtime starts, which is when telemetry is told
+ * about it (SDD-21). A flight may therefore be planned before it runs.
  */
 void flight_init(flight_t* flight, uint8_t id, uint8_t group_index,
 		uint8_t registrations_count, tick_t departure_time);

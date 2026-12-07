@@ -5,6 +5,7 @@
 #include "log.h"
 #include "random.h"
 #include "stage.h"
+#include "telemetry.h"
 
 
 /* Private functions -----------------------------------------------------------------------------*/
@@ -33,12 +34,15 @@ static void lanes_scope(const stage_t* stage, const router_params_t* params,
 /**
  * @brief Pushes a passenger under the lane mutex and wakes its server on success.
  */
-static queue_status_e lane_push(lane_t* lane, const passenger_t* passenger) {
+static queue_status_e lane_push(stage_t* stage, uint8_t lane_index, lane_t* lane,
+		const passenger_t* passenger) {
 	queue_status_e status;
 
 	pthread_mutex_lock(&lane->mutex);
 	status = queue_push(&lane->queue, &passenger, sizeof(passenger_t*));
 	if (status == QUEUE_STATUS_OK) {
+		telemetry_require_ok(telemetry_passenger_moved(passenger,
+			stage->telemetry_stage, lane_index), "passenger lane entry");
 		pthread_cond_signal(&lane->passenger_available);
 	}
 	pthread_mutex_unlock(&lane->mutex);
@@ -74,7 +78,7 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 	}
 }
 
-void lane_serve(lane_t* lane) {
+tick_t lane_serve(lane_t* lane) {
 	float service_ms = random_exp(lane->mean_serving_time,
 		5.0f * lane->mean_serving_time);
 	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
@@ -86,6 +90,7 @@ void lane_serve(lane_t* lane) {
 	(void)status;
 	atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 		memory_order_relaxed);
+	return duration;
 }
 
 void stage_init_lanes(lane_t* lanes, passenger_t* (*buffers)[STAGE_LANE_CAPACITY],
@@ -126,9 +131,13 @@ void passenger_abandon(passenger_t* passenger, bool at_check_in) {
 	assert(passenger->flight != NULL);
 
 	if (at_check_in == true) {
+		telemetry_require_ok(telemetry_passenger_removed(passenger,
+			EVENT_LOG_MISSED_AT_CHECK_IN), "check-in deadline");
 		LOG_INFO("passenger %u missed check-in (flight %u)",
 			(unsigned)passenger->id, (unsigned)passenger->flight->id);
 	} else {
+		telemetry_require_ok(telemetry_passenger_removed(passenger,
+			EVENT_LOG_MISSED_AT_GATE), "gate deadline");
 		LOG_INFO("passenger %u missed the gate (flight %u)",
 			(unsigned)passenger->id, (unsigned)passenger->flight->id);
 	}
@@ -145,7 +154,7 @@ router_status_e router_policy_first_non_full_lane(stage_t* stage,
 	lanes_scope(stage, params, &lanes_start_idx, &lanes_end_idx);
 
 	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
-		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
+		if (lane_push(stage, i, &stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
 	}
@@ -171,13 +180,14 @@ router_status_e router_policy_least_populated_lane(stage_t* stage,
 		}
 	}
 
-	if (lane_push(&stage->lanes[least_populated_idx], passenger) == QUEUE_STATUS_OK) {
+	if (lane_push(stage, least_populated_idx, &stage->lanes[least_populated_idx],
+			passenger) == QUEUE_STATUS_OK) {
 		return ROUTER_STATUS_OK;
 	}
 
 	// The snapshot may be stale; try the rest of the group before giving up.
 	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
-		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
+		if (lane_push(stage, i, &stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
 	}
@@ -212,13 +222,14 @@ router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		}
 	}
 
-	if (lane_push(&stage->lanes[least_time_idx], passenger) == QUEUE_STATUS_OK) {
+	if (lane_push(stage, least_time_idx, &stage->lanes[least_time_idx], passenger)
+			== QUEUE_STATUS_OK) {
 		return ROUTER_STATUS_OK;
 	}
 
 	// The snapshot may be stale; try the rest of the group before giving up.
 	for (uint8_t i = lanes_start_idx; i < lanes_end_idx; i++) {
-		if (lane_push(&stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
+		if (lane_push(stage, i, &stage->lanes[i], passenger) == QUEUE_STATUS_OK) {
 			return ROUTER_STATUS_OK;
 		}
 	}
@@ -227,8 +238,7 @@ router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 }
 
 
-#ifdef BUILD_TESTING
-/* Test-only teardown ----------------------------------------------------------------------------*/
+/* Teardown --------------------------------------------------------------------------------------*/
 void stage_request_stop(stage_t* stage) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
@@ -257,4 +267,3 @@ void stage_deinit_lanes(stage_t* stage) {
 		pthread_mutex_destroy(&lane->mutex);
 	}
 }
-#endif /* BUILD_TESTING */

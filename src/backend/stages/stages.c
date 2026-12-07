@@ -12,12 +12,16 @@ void stages_init(void) {
 	check_in_init();
 }
 
-void stages_start_gate_feeder(flight_t* flight) {
+bool stages_start_gate_feeder(flight_t* flight) {
 	LOG_DEBUG("starting gate feeder for flight %u", (unsigned)flight->id);
-	gate_feeder_start(flight);
+	return gate_feeder_start(flight);
 }
 
-#ifdef BUILD_TESTING
+bool stages_join_gate_feeder(flight_t* flight) {
+	LOG_DEBUG("joining gate feeder for flight %u", (unsigned)flight->id);
+	return gate_feeder_join(flight);
+}
+
 void stages_deinit(void) {
 	LOG_INFO("stopping airport stages");
 	check_in_deinit();
@@ -25,4 +29,3 @@ void stages_deinit(void) {
 	security_deinit();
 	gate_stage_deinit();
 }
-#endif /* BUILD_TESTING */
