@@ -7,23 +7,30 @@
 #include "clock.h"
 
 
-/**
- * Wire format between the telemetry thread (back end) and the front end, shared by both sides so
- * that a mismatch fails at compile time. Strictly binary, fixed-width, little-endian. One packet
- * is one datagram: a header, then `count` elements of `GUI_ELEMENT_SIZE` bytes each.
- * There is no ACK and no retransmission; a snapshot repairs any loss.
- */
-
-/* Macros ----------------------------------------------------------------------------------------*/
-#define GUI_PROTOCOL_MAGIC		(0xA5u)		// "A5": Airport 5imulation
+/* Configuration ---------------------------------------------------------------------------------*/
+#define GUI_PROTOCOL_MAGIC		(0xA5u)
 #define GUI_HEADER_SIZE			(8u)
 #define GUI_ELEMENT_SIZE		(4u)
+#define GUI_SOCKET_PATH			"/tmp/airport_gui.sock"
 
-// A passenger's location byte: stage in the low nibble, lane in the high one (stage 0 is the first)
-#define GUI_LOCATION(stage, lane)	((uint8_t)((((lane) & 0xFu) << 4) | ((stage) & 0xFu)))
-#define GUI_LOCATION_STAGE(loc)		((uint8_t)((loc) & 0xFu))
-#define GUI_LOCATION_LANE(loc)		((uint8_t)((loc) >> 4))
-#define GUI_LOCATION_REMOVED		(0xFFu)		// the passenger left (boarded, missed, went home)
+#define GUI_LOCATION(stage, lane) \
+	((uint8_t)((((lane) & 0xFu) << 4) | ((stage) & 0xFu)))
+#define GUI_LOCATION_STAGE(loc)	((uint8_t)((loc) & 0xFu))
+#define GUI_LOCATION_LANE(loc)	((uint8_t)((loc) >> 4))
+#define GUI_LOCATION_REMOVED		(0xFFu)
+#define GUI_LOCATION_UNROUTED	(0xFEu)
+
+#define GUI_STAGE_CHECK_IN_LANES	(12u)
+#define GUI_STAGE_PASSPORT_LANES	(6u)
+#define GUI_STAGE_SECURITY_LANES	(4u)
+#define GUI_STAGE_GATE_LANES		(4u)
+#define GUI_STAGE_BOARDING_LANES	(4u)
+#define GUI_FLIGHT_CAPACITY		(4u)
+#define GUI_PASSENGER_CAPACITY		(240u)
+/* Snapshot size: one capability element, created+assigned+aircraft per live flight, one
+ * aircraft element per arriving flight of a run (8), and one moved element per passenger. */
+#define GUI_MAX_SNAPSHOT_ELEMENTS \
+	(GUI_PASSENGER_CAPACITY + (3u * GUI_FLIGHT_CAPACITY) + 8u + 1u)
 
 // The airport as the wire sees it. Both sides include this header, so the stage numbers, the lane
 // counts, the deadlines and the socket path cannot drift apart.
@@ -33,139 +40,137 @@
 #define GUI_PASSPORT_LANES		6
 #define GUI_SECURITY_LANES		4
 
-typedef enum {
-	GUI_STAGE_CHECKIN = 0,		// lanes 0..11
-	GUI_STAGE_PASSPORT = 1,		// lanes 0..5
-	GUI_STAGE_SECURITY = 2,		// lanes 0..3
-	GUI_STAGE_LOUNGE = 3,		// gate waiting area: lane = gate
-	GUI_STAGE_BOARDING = 4,		// boarding lane: lane = gate
-	GUI_STAGE_COUNT,
-} gui_stage_e;
-
 // Deadlines of a flight, in ticks before its scheduled departure (iteration 1 plan, SRS 5.3)
-#define GUI_TICKS_PER_MIN		(60000 / SIMULATION_MS_PER_TICK)	// 120
-#define GUI_T_CHECKIN_OPEN		(180 * GUI_TICKS_PER_MIN)
-#define GUI_T_CHECKIN_CLOSE		(60 * GUI_TICKS_PER_MIN)
-#define GUI_T_BOARD_OPEN		(40 * GUI_TICKS_PER_MIN)
-#define GUI_T_GATE_CLOSE		(15 * GUI_TICKS_PER_MIN)
+#define GUI_TICKS_PER_MIN		((int32_t)(60000 / SIMULATION_MS_PER_TICK))	// 120
+#define GUI_T_CHECKIN_OPEN		((int32_t)(180 * GUI_TICKS_PER_MIN))
+#define GUI_T_CHECKIN_CLOSE		((int32_t)(60 * GUI_TICKS_PER_MIN))
+#define GUI_T_BOARD_OPEN		((int32_t)(40 * GUI_TICKS_PER_MIN))
+#define GUI_T_GATE_CLOSE		((int32_t)(15 * GUI_TICKS_PER_MIN))
 
-// Where the front end binds its datagram socket and the back end sends (the front end can
-// override it with --socket)
-#define GUI_SOCKET_PATH			"/tmp/airport_gui.sock"
 
 
 /* Types -----------------------------------------------------------------------------------------*/
 typedef enum {
-	GUI_PACKET_UPDATE = 0,		// state updates, applied on top of the stored state
-	GUI_PACKET_SNAPSHOT = 1,	// the whole state: replaces the stored state, dropping what it omits
-	GUI_PACKET_HEARTBEAT = 2,	// liveness only: carries the tick, `count` and `seq` are reserved
+	GUI_PACKET_UPDATE = 0,
+	GUI_PACKET_SNAPSHOT = 1,
+	GUI_PACKET_HEARTBEAT = 2,
 } gui_packet_kind_e;
 
 typedef enum {
 	GUI_PROTOCOL_OK,
-	GUI_PROTOCOL_ERR_SHORT,		// fewer bytes than a header, or than `count` elements need
+	GUI_PROTOCOL_ERR_SHORT,
 	GUI_PROTOCOL_ERR_MAGIC,
 	GUI_PROTOCOL_ERR_KIND,
-	GUI_PROTOCOL_ERR_TYPE,		// unknown element type
+	GUI_PROTOCOL_ERR_TYPE,
 } gui_protocol_status_e;
 
 typedef enum {
 	GUI_ELEMENT_FLIGHT_CREATED = 0,
-	GUI_ELEMENT_PASSENGER_CREATED = 1,	// a passenger that has not been routed to a lane yet
-	GUI_ELEMENT_PASSENGER_MOVED = 2,	// into a lane (appended at its tail) or out (REMOVED)
-	GUI_ELEMENT_FLIGHT_ASSIGNED = 3,	// the check-in lane group and the gate of a flight
+	GUI_ELEMENT_PASSENGER_CREATED = 1,
+	GUI_ELEMENT_PASSENGER_MOVED = 2,
+	GUI_ELEMENT_FLIGHT_ASSIGNED = 3,
+	GUI_ELEMENT_AIRCRAFT_MOVED = 4,
+	GUI_ELEMENT_CAPABILITY = 5,
 } gui_element_type_e;
 
+/* Capability bits carried by GUI_ELEMENT_CAPABILITY (snapshot only; absent means none set). */
+#define GUI_CAPABILITY_AIRCRAFT	(1u << 0)
+
 /**
- * Wire layout, byte offsets: 0 magic, 1 kind, 2..3 count, 4..5 seq, 6..7 tick.
- * `seq` counts updates and snapshots only (not heartbeats), and wraps.
+ * Aircraft phase, carried by GUI_ELEMENT_AIRCRAFT_MOVED. Each value is a real back-end state
+ * or queue: see the iteration-2 aircraft plan, section 10, for the mapping to the states the
+ * front end draws. GUI_AIRCRAFT_PHASE_NONE is the front end's "no aircraft reported yet".
  */
+typedef enum {
+	GUI_AIRCRAFT_APPROACH = 0,
+	GUI_AIRCRAFT_LANDING = 1,
+	GUI_AIRCRAFT_TAXI_IN = 2,
+	GUI_AIRCRAFT_AT_STAND = 3,
+	GUI_AIRCRAFT_PUSHBACK = 4,
+	GUI_AIRCRAFT_TAXI_OUT = 5,
+	GUI_AIRCRAFT_HOLD = 6,
+	GUI_AIRCRAFT_TAKEOFF = 7,
+	GUI_AIRCRAFT_REMOVED = 8,
+} gui_aircraft_phase_e;
+
+#define GUI_AIRCRAFT_PHASE_NONE	(0xFFu)
+
+/* Planned phase durations ride in the aircraft element's fourth byte as a code: the duration
+ * in ticks divided by this quantum, rounded up, so every service phase's draw fits (the
+ * largest cap is 3600 ticks). Code 0 means unknown (queueing phases and dwells are drawn
+ * stepped by the front end). The 8-simulated-second resolution is far below one frame at
+ * the usual speed factors. */
+#define GUI_AIRCRAFT_DURATION_TICKS_PER_CODE	(16u)
+#define GUI_AIRCRAFT_DURATION_UNKNOWN			(0u)
+
+typedef enum {
+	GUI_STAGE_CHECK_IN = 0,
+	GUI_STAGE_PASSPORT = 1,
+	GUI_STAGE_SECURITY = 2,
+	GUI_STAGE_GATE_WAITING = 3,
+	GUI_STAGE_BOARDING = 4,
+	GUI_STAGE_COUNT,
+	GUI_STAGE_NONE = 0xFF,
+} gui_stage_e;
+
+/* The front end's older names for the same wire stages. */
+#define GUI_STAGE_CHECKIN	GUI_STAGE_CHECK_IN
+#define GUI_STAGE_LOUNGE	GUI_STAGE_GATE_WAITING
+
 typedef struct {
-	uint8_t kind;				// gui_packet_kind_e
-	uint16_t count;				// elements that follow (reserved for a heartbeat)
-	uint16_t seq;				// reserved for a heartbeat
-	tick_t tick;				// simulation tick when the packet was built
+	uint8_t kind;
+	uint16_t count;
+	uint16_t seq;
+	tick_t tick;
 } gui_header_t;
 
-/**
- * Wire layout, byte offsets: 0 type, then the fields of that type. Only the fields of the
- * element's type are encoded and decoded.
- *
- *   FLIGHT_CREATED:    1 flight_id, 2..3 departure_tick
- *   FLIGHT_ASSIGNED:   1 flight_id, 2 check_in_group, 3 gate
- *   PASSENGER_CREATED: 1 flight_id, 2..3 passenger_id
- *   PASSENGER_MOVED:   1 location, 2..3 passenger_id
- */
 typedef struct {
-	uint8_t type;				// gui_element_type_e
+	uint8_t type;
 	uint8_t flight_id;
 	uint8_t location;
-	uint8_t check_in_group;		// lanes 3 * group .. 3 * group + 2
+	uint8_t check_in_group;
 	uint8_t gate;
-	uint16_t passenger_id;		// run-unique
+	uint16_t passenger_id;
 	tick_t departure_tick;
+	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
+	uint16_t capability_mask;
 } gui_element_t;
 
-/** Counts packets lost between the sender and the receiver, from gaps in `seq`. */
 typedef struct {
 	bool started;
-	uint16_t next;				// the seq expected next
-	uint32_t dropped;			// packets missed so far
+	uint16_t next;
+	uint32_t dropped;
 } gui_seq_tracker_t;
 
 
 /* Functions -------------------------------------------------------------------------------------*/
 /**
- * @brief Writes a header.
- *
- * @param out: GUI_HEADER_SIZE bytes
- * @param header: the header; for a heartbeat `count` and `seq` are written as zero
+ * @brief Writes a fixed-width, little-endian wire header.
  */
 void gui_header_encode(uint8_t* out, const gui_header_t* header);
 
 /**
- * @brief Reads and validates a header.
- *
- * @param buf: the received datagram
- * @param len: its length in bytes
- * @param header: filled on success; for a heartbeat `count` and `seq` are zero
- *
- * @return GUI_PROTOCOL_OK, or why the datagram must be discarded
- *
- * @note For an update or a snapshot, @p len must hold `count` elements; extra bytes are ignored.
+ * @brief Decodes a header and validates the datagram length and packet kind.
  */
 gui_protocol_status_e gui_header_decode(const uint8_t* buf, size_t len, gui_header_t* header);
 
 /**
- * @brief Starts a tracker.
- *
- * @param tracker: the tracker
+ * @brief Initialises a packet sequence tracker.
  */
 void gui_seq_init(gui_seq_tracker_t* tracker);
 
 /**
- * @brief Records the `seq` of a received update or snapshot (not of a heartbeat).
- *
- * @param tracker: the tracker
- * @param seq: the `seq` of the packet
+ * @brief Records an update or snapshot sequence number.
  */
 void gui_seq_observe(gui_seq_tracker_t* tracker, uint16_t seq);
 
 /**
- * @brief Writes an element.
- *
- * @param out: GUI_ELEMENT_SIZE bytes
- * @param element: the element
+ * @brief Encodes one four-byte protocol element.
  */
 void gui_element_encode(uint8_t* out, const gui_element_t* element);
 
 /**
- * @brief Reads an element.
- *
- * @param in: GUI_ELEMENT_SIZE bytes, element `i` of a packet starts at `GUI_HEADER_SIZE +
- *            i * GUI_ELEMENT_SIZE`
- * @param element: filled on success
- *
- * @return GUI_PROTOCOL_OK, or GUI_PROTOCOL_ERR_TYPE (discard the datagram)
+ * @brief Decodes one four-byte protocol element.
  */
 gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* element);

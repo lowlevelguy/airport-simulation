@@ -1,12 +1,16 @@
 #pragma once
 
 #include <stdint.h>
+#include <math.h>
 
 
 /* Macros ----------------------------------------------------------------------------------------*/
-#define SIMULATION_MS_PER_TICK				(500)	// resolution of the clock
-#define REALTIME_TO_SIMULATION_MULTIPLIER	(80)	// simulation seconds per realtime second
-#define SIMULATION_MS_TO_TICKS(x)			((x)/SIMULATION_MS_PER_TICK)
+#ifndef REALTIME_TO_SIMULATION_MULTIPLIER
+#define REALTIME_TO_SIMULATION_MULTIPLIER	(80u)	// simulation seconds per realtime second
+#endif /* REALTIME_TO_SIMULATION_MULTIPLIER */
+#define SIMULATION_MS_PER_TICK				(500u)	// resolution of the clock
+#define SIMULATION_MS_TO_TICKS(x) \
+	((tick_t)ceil((double)(x) / (double)SIMULATION_MS_PER_TICK))
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -31,6 +35,13 @@ void clock_init(void);
  * @param duration: number of ticks to block for
  */
 clock_status_e clock_set_alarm(tick_t duration);
+
+/**
+ * @brief Blocks until the absolute tick count reaches @p deadline.
+ *
+ * @param deadline: absolute tick at which to wake; returns immediately if it has passed
+ */
+clock_status_e clock_set_alarm_until(tick_t deadline);
 
 /**
  * @brief Returns the current tick count, asynchronously.

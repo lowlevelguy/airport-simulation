@@ -182,14 +182,17 @@ the author misses them.
   braces rule in §2.
 - **16.1–16.5** `switch`: every non-empty case terminates with `break` / `return`;
   a `default` clause is present.
-- **17.7** The return value of a non-void function is used (e.g. HAL status checked
-  against the success code).
 - **21.1** Reserved identifiers are not used: **avoid leading/trailing double
   underscores** in include guards. Prefer `CFG_APP_H` over `__CFG_APP_H__`.
   (Existing author headers with `__..._H__` guards are to be migrated; vendor guards
   are exempt.)
 - **Directive 4.6** Typedefs indicate size and signedness — the author's application
   code uses `stdint`.
+
+### Not adopted
+
+- **17.7** Return values may be ignored without a `(void)` cast. POSIX calls such as
+  `pthread_mutex_lock` are routinely used for their side effects.
 
 ### Type policy
 

@@ -339,6 +339,106 @@ static void test_deinit_then_reinit_is_safe(void) {
 }
 
 
+/**
+ * @brief Overwriting into a non-full queue behaves like an ordinary push.
+ */
+static void test_overwrite_push_into_non_full_queue_behaves_like_push(void) {
+	queue_t queue;
+	uint32_t item = 0xABCD1234u;
+	uint32_t popped = 0;
+
+	queue_init(&queue, buffer, ITEM_SIZE, SMALL_CAPACITY);
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_push_overwrite(&queue, &item, ITEM_SIZE));
+	TEST_ASSERT_EQUAL_UINT8(1, queue.size);
+	TEST_ASSERT_EQUAL_UINT8(1, queue.push_idx);
+	TEST_ASSERT_EQUAL_UINT8(0, queue.pop_idx);
+
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_pop(&queue, &popped, ITEM_SIZE));
+	TEST_ASSERT_EQUAL_UINT32(item, popped);
+	queue_deinit(&queue);
+}
+
+/**
+ * @brief Overwriting a full queue drops the oldest item, keeps capacity and stays in
+ * FIFO order across repeated overwrites.
+ */
+static void test_overwrite_push_on_full_queue_drops_oldest_and_keeps_fifo(void) {
+	const uint32_t expected[SMALL_CAPACITY] = { 13u, 99u, 100u, 101u };
+	queue_t queue;
+	uint32_t replacement;
+	uint32_t popped = 0;
+
+	queue_init(&queue, buffer, ITEM_SIZE, SMALL_CAPACITY);
+	push_items(&queue, SMALL_CAPACITY, 10u);
+
+	for (uint8_t i = 0u; i < 3u; i++) {
+		replacement = 99u + (uint32_t)i;
+		TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK,
+			queue_push_overwrite(&queue, &replacement, ITEM_SIZE));
+		TEST_ASSERT_EQUAL_UINT8(SMALL_CAPACITY, queue.size);
+		TEST_ASSERT_EQUAL_UINT8((uint8_t)(1u + i), queue.push_idx);
+		TEST_ASSERT_EQUAL_UINT8((uint8_t)(1u + i), queue.pop_idx);
+	}
+
+	for (uint8_t i = 0u; i < SMALL_CAPACITY; i++) {
+		TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_pop(&queue, &popped, ITEM_SIZE));
+		TEST_ASSERT_EQUAL_UINT32(expected[i], popped);
+	}
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_EMPTY, queue_pop(&queue, &popped, ITEM_SIZE));
+	queue_deinit(&queue);
+}
+
+/**
+ * @brief A capacity of one keeps exactly the newest item.
+ */
+static void test_overwrite_push_at_capacity_one_keeps_newest_item(void) {
+	queue_t queue;
+	uint32_t first = 7u;
+	uint32_t second = 8u;
+	uint32_t popped = 0;
+
+	queue_init(&queue, buffer, ITEM_SIZE, (uint8_t)1);
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_push_overwrite(&queue, &first, ITEM_SIZE));
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_push_overwrite(&queue, &second, ITEM_SIZE));
+	TEST_ASSERT_EQUAL_UINT8(1, queue.size);
+	TEST_ASSERT_EQUAL_UINT8(0, queue.push_idx);
+	TEST_ASSERT_EQUAL_UINT8(0, queue.pop_idx);
+
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_pop(&queue, &popped, ITEM_SIZE));
+	TEST_ASSERT_EQUAL_UINT32(second, popped);
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_EMPTY, queue_pop(&queue, &popped, ITEM_SIZE));
+	queue_deinit(&queue);
+}
+
+/**
+ * @brief Overwriting at maximum capacity must not wrap the uint8_t occupancy.
+ */
+static void test_overwrite_push_at_max_capacity_keeps_occupancy(void) {
+	queue_t queue;
+	uint32_t replacement = 999u;
+	uint32_t popped = 0;
+
+	queue_init(&queue, buffer, ITEM_SIZE, MAX_CAPACITY);
+	push_items(&queue, MAX_CAPACITY, 0u);
+
+	for (uint8_t i = 0u; i < 3u; i++) {
+		TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK,
+			queue_push_overwrite(&queue, &replacement, ITEM_SIZE));
+	}
+	TEST_ASSERT_EQUAL_UINT8(MAX_CAPACITY, queue.size);
+
+	for (uint8_t i = 0u; i < MAX_CAPACITY; i++) {
+		uint32_t expected = (i < (uint8_t)(MAX_CAPACITY - 3u))
+			? (uint32_t)(i + 3u) : replacement;
+
+		TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_OK, queue_pop(&queue, &popped, ITEM_SIZE));
+		TEST_ASSERT_EQUAL_UINT32(expected, popped);
+	}
+	TEST_ASSERT_EQUAL_INT(QUEUE_STATUS_EMPTY, queue_pop(&queue, &popped, ITEM_SIZE));
+	queue_deinit(&queue);
+}
+
+
 /* Unity harness -------------------------------------------------------------*/
 void setUp(void) {}
 
@@ -362,6 +462,10 @@ int main(void) {
 	RUN_TEST(test_maximum_capacity_is_fully_usable);
 	RUN_TEST(test_single_byte_items_are_stored_and_returned_in_order);
 	RUN_TEST(test_nine_byte_items_are_copied_without_truncation);
+	RUN_TEST(test_overwrite_push_into_non_full_queue_behaves_like_push);
+	RUN_TEST(test_overwrite_push_on_full_queue_drops_oldest_and_keeps_fifo);
+	RUN_TEST(test_overwrite_push_at_capacity_one_keeps_newest_item);
+	RUN_TEST(test_overwrite_push_at_max_capacity_keeps_occupancy);
 	RUN_TEST(test_deinit_destroys_the_mutex);
 	RUN_TEST(test_deinit_then_reinit_is_safe);
 

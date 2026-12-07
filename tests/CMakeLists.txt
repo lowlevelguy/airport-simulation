@@ -140,6 +140,119 @@ endfunction()
 # Add unit tests below, one add_cmock_test() per test target. MOCKS lists headers
 # to generate mocks from; COMPILE_DEFS reaches a single target only.
 add_cmock_test(
+	NAME test_random_stream
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/random/test_random_stream.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_flight_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_passenger_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_passport
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_simulation
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
+
+add_cmock_test(
+	NAME test_arrival_failure_cleanup
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_failure_cleanup.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+		-Wl,--wrap=clock_set_alarm_until
+)
+
+add_cmock_test(
 	NAME test_queue
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/queue/test_queue.c
@@ -214,6 +327,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	LIBS
 		Threads::Threads
@@ -227,6 +341,7 @@ add_cmock_test(
 	MOCKS
 		${CMAKE_SOURCE_DIR}/src/backend/clock.h
 	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
 	COMPILE_DEFS
 		LOG_BUILD_LEVEL=LOG_BUILD_LEVEL_RELEASE
@@ -246,6 +361,16 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_gui_protocol
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_gui_protocol.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
 	NAME test_gui_layout
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_layout.c
@@ -255,13 +380,303 @@ add_cmock_test(
 )
 
 add_cmock_test(
-	NAME test_gui_protocol
+	NAME test_frontend_protocol
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_protocol.c
 		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
 	INCLUDES
 		${CMAKE_SOURCE_DIR}/src
 		${CMAKE_SOURCE_DIR}/src/backend
+)
+
+add_cmock_test(
+	NAME test_event_log
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_telemetry
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/telemetry/test_telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+set(TELEMETRY_SOURCES
+		${CMAKE_SOURCE_DIR}/src/backend/telemetry.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+)
+
+set(STAGE_SOURCES
+	${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/check_in.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/runway.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/security.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/gate.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/stages.c
+	${CMAKE_SOURCE_DIR}/src/backend/stages/taxi.c
+)
+
+add_cmock_test(
+	NAME test_router_policies
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_router_policies.c
+		${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m					# Standard math library
+)
+
+add_cmock_test(
+	NAME test_lane_servers
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_lane_servers.c
+		${STAGE_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+)
+
+add_cmock_test(
+	NAME test_passenger_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	MOCKS
+		${CMAKE_SOURCE_DIR}/src/backend/clock.h
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_flight_runtime
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
+
+add_cmock_test(
+	NAME test_aircraft
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_aircraft_stages
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_aircraft_stages.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_simulation
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+		-Wl,--wrap=passenger_generator_init
+)
+
+# Runs the driver against the real clock thread and a real telemetry datagram receiver. The
+# multiplier keeps the six-hour-horizon flight short enough for a unit test.
+add_cmock_test(
+	NAME test_realtime_gui
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_realtime_gui.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+		REALTIME_TO_SIMULATION_MULTIPLIER=8000
+	LIBS
+		Threads::Threads
+		m
+)
+# Real-clock pacing plus every stage and aircraft thread under Helgrind's lockstep scheduling
+# brings this test close to the default timeout; give it room (it is ~6 s uninstrumented).
+set_tests_properties(test_realtime_gui PROPERTIES TIMEOUT 240)
+
+add_cmock_test(
+	NAME test_deadlines
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c
+		${STAGE_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${TELEMETRY_SOURCES}
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
 )
 
 # Front-end modules that need no graphics library run in every build.

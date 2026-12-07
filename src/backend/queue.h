@@ -1,7 +1,12 @@
 #pragma once
 
+#include <stdatomic.h>
 #include <stdint.h>
 #include <pthread.h>
+
+
+/* Macros ----------------------------------------------------------------------------------------*/
+#define QUEUE_SIZE(q)		atomic_load_explicit(&(q)->size, memory_order_relaxed)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -13,7 +18,7 @@ typedef struct {
 	// Declaring as volatile is unneeded, since mutex locking acts as a memory guard
 	uint8_t push_idx;
 	uint8_t pop_idx;
-	uint8_t size;
+	_Atomic uint8_t size;
 
 	pthread_mutex_t mutex;
 } queue_t;
@@ -55,6 +60,24 @@ void queue_init(queue_t* q, void* buffer, uint8_t buffer_alignment, uint8_t buff
  * @warning Aborts on @c q==NULL, @c item==NULL and @c item_size!=q->alignment.
  */
 queue_status_e queue_push(queue_t* q, const void* item, uint8_t item_size);
+
+/**
+ * @brief Pushes @p item, of size @p item_size, into the queue pointed to by @p q of alignment equal
+ * to @p item_size. The difference from @c queue_push is that it does not check whether the queue is
+ * full before pushing, forcefully overwriting any old value.
+ *
+ * @param q: pointer to queue to be push into
+ * @param item: item to be pushed
+ * @param item_size: size in bytes of the item to be pushed; must coincide with the queue alignment
+ *
+ * @return @c QUEUE_STATUS_OK
+ *
+ * @note When the queue is full, the oldest item is discarded: @c pop_idx advances with
+ * @c push_idx and the occupancy stays at capacity.
+ *
+ * @warning Aborts on @c q==NULL, @c item==NULL and @c item_size!=q->alignment.
+ */
+queue_status_e queue_push_overwrite(queue_t* q, const void* item, uint8_t item_size);
 
 /**
  * @brief Pops the oldest item in the queue pointed to by @p q, and copies its content into the

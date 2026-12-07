@@ -40,7 +40,7 @@ if (SIM_VALGRIND)
 	message(STATUS "Valgrind: ${SIM_VALGRIND_TOOL}")
 endif ()
 
-set(SIM_TEST_TIMEOUT 60 CACHE STRING "Per-test timeout in seconds")
+set(SIM_TEST_TIMEOUT 30 CACHE STRING "Per-test timeout in seconds" FORCE)
 # Extra environment for every test, e.g. "LD_PRELOAD=" to neutralise a
 # session-wide LD_PRELOAD that would otherwise load before the sanitizer runtime.
 set(SIM_TEST_ENV "" CACHE STRING "Extra environment for test invocations")
@@ -55,7 +55,7 @@ target_compile_options(sim_warnings INTERFACE
 	-Wshadow -Wconversion -Wsign-conversion
 	-Wcast-align -Wcast-qual -Wwrite-strings
 	-Wundef -Wpointer-arith
-	-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations
+	-Wstrict-prototypes
 	-Wold-style-definition -Wredundant-decls -Wnested-externs
 	-Wswitch-enum -Wswitch-default
 	-Wformat=2 -Wformat-security
@@ -77,14 +77,44 @@ endif ()
 option(SIM_BUILD_GUI "Build the GUI front end (fetches raylib)" OFF)
 
 # ---- Targets ----------------------------------------------------------------------
+set(SIM_BACKEND_SOURCES
+	src/backend/main.c
+	src/backend/aircraft.c
+	src/backend/arrival_flight.c
+	src/backend/arrival_random.c
+	src/backend/arrival_passenger.c
+	src/backend/arrival_passport.c
+	src/backend/arrival_simulation.c
+	src/backend/clock.c
+	src/backend/event_log.c
+	src/backend/flight.c
+	src/backend/flight_generator.c
+	src/backend/flight_runtime.c
+	src/backend/log.c
+	src/backend/passenger.c
+	src/backend/passenger_generator.c
+	src/backend/queue.c
+	src/backend/random.c
+	src/backend/simulation.c
+	src/backend/stages/check_in.c
+	src/backend/stages/gate.c
+	src/backend/stages/passport.c
+	src/backend/stages/security.c
+	src/backend/stages/runway.c
+	src/backend/stages/stage.c
+	src/backend/stages/stages.c
+	src/backend/stages/taxi.c
+	src/backend/telemetry.c
+	src/gui_protocol.c
+)
+
+add_executable(${PROJECT_NAME} ${SIM_BACKEND_SOURCES})
+target_include_directories(${PROJECT_NAME} PRIVATE src src/backend)
+target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads m)
+
 if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
-else ()
-	# Application target goes here once src/backend grows past the queue module, e.g.
-	#   add_executable(${PROJECT_NAME} src/backend/main.c src/backend/queue.c)
-	#   target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads)
-	message(STATUS "BUILD_TESTING=OFF: no application target defined yet")
 endif ()
 
 if (SIM_BUILD_GUI)

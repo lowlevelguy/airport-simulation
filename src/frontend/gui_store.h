@@ -21,6 +21,7 @@
 #define GUI_MAX_PAX				240		// 4 flights of at most 60 passengers
 #define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created ones
 										// not assigned yet
+#define GUI_STORE_AIRCRAFT		16		// aircraft records: live departures plus arrivals
 
 #define GUI_SLOT_UNKNOWN		8u		// tag slot of a passenger whose flight is not known
 #define GUI_LOC_UNROUTED		0xFEu	// created, not routed to a lane yet (never on the wire)
@@ -37,6 +38,14 @@ typedef struct {
 	uint16_t boarded;			// left from the head of its boarding lane (seen by this front end)
 	uint16_t missed_gone;		// left while marked missed (seen by this front end)
 } gui_flight_t;
+
+typedef struct {
+	bool used;
+	uint8_t flight_id;			// wire flight_id (departure or arrival range)
+	uint8_t phase;				// a gui_aircraft_phase_e value
+	uint8_t duration_code;		// planned phase duration / GUI_AIRCRAFT_DURATION_TICKS_PER_CODE; 0 = unknown
+	tick_t phase_start;			// tick of the packet that reported the current phase
+} gui_aircraft_t;
 
 typedef struct {
 	bool used;
@@ -59,6 +68,7 @@ typedef struct {
 
 typedef struct {
 	gui_flight_t flights[GUI_STORE_FLIGHTS];
+	gui_aircraft_t aircraft[GUI_STORE_AIRCRAFT];
 	gui_pax_t pax[GUI_MAX_PAX];
 	gui_lane_t lanes[GUI_LANES];
 	gui_seq_tracker_t seq;		// dropped-packet counter (updates and snapshots only)
@@ -68,6 +78,7 @@ typedef struct {
 	uint32_t rejected;			// discarded datagrams (bad header or element)
 	uint32_t ignored;			// elements ignored: unknown passenger, bad location, full table
 	uint32_t exits[GUI_STAGE_COUNT];	// cumulative update moves out of each stage (flow meters)
+	bool aircraft_capable;		// last snapshot carried GUI_CAPABILITY_AIRCRAFT
 } gui_store_t;
 
 
