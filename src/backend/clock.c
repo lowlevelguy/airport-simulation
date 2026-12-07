@@ -22,7 +22,7 @@
 
 /* Private types ---------------------------------------------------------------------------------*/
 typedef struct {
-	uint16_t remaining_ticks;
+	tick_t remaining_ticks;
 	pthread_mutex_t mutex;
 	pthread_cond_t elapsed_condition;
 } alarm_t;

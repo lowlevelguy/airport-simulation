@@ -35,7 +35,7 @@ gui_protocol_status_e gui_header_decode(const uint8_t* buf, size_t len, gui_head
 	header->kind = buf[1];
 	header->count = (uint16_t)((uint16_t)buf[2] | (uint16_t)((uint16_t)buf[3] << 8));
 	header->seq = (uint16_t)((uint16_t)buf[4] | (uint16_t)((uint16_t)buf[5] << 8));
-	header->tick = (tick_t)((tick_t)buf[6] | (tick_t)((tick_t)buf[7] << 8));
+	header->tick = (uint16_t)((uint16_t)buf[6] | (uint16_t)((uint16_t)buf[7] << 8));
 
 	if (header->kind == GUI_PACKET_HEARTBEAT) {
 		header->count = 0u;
@@ -97,7 +97,7 @@ gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* eleme
 	element->type = in[0];
 	if (in[0] == GUI_ELEMENT_FLIGHT_CREATED) {
 		element->flight_id = in[1];
-		element->departure_tick = (tick_t)wide;
+		element->departure_tick = wide;
 	} else if (in[0] == GUI_ELEMENT_FLIGHT_ASSIGNED) {
 		element->flight_id = in[1];
 		element->check_in_group = in[2];
