@@ -165,6 +165,46 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	(void)unlink(socket_path);
 }
 
+/**
+ * @brief A snapshot carries a passenger that is created but not yet routed as PASSENGER_CREATED.
+ */
+void test_snapshot_includes_unrouted_passengers(void) {
+	telemetry_config_t config = {
+		.socket_path = socket_path,
+		.event_log_path = event_log_path,
+		.snapshot_period_ms = 1000u,
+		.heartbeat_period_ms = 100u,
+	};
+	flight_t flight;
+	passenger_t passenger;
+	gui_header_t header = {0};
+	gui_element_t element = {0};
+
+	TEST_ASSERT_TRUE(telemetry_test_open_receiver());
+	(void)remove(event_log_path);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_init(&config));
+
+	flight_init(&flight, 3u, 1u, 1u, 1200u);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
+	passenger_init(&passenger, 0x0123u, &flight);
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_passenger_created(&passenger));
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_start());
+
+	ssize_t received = telemetry_test_receive(packet, sizeof(packet));
+	TEST_ASSERT_TRUE(received >= (ssize_t)(GUI_HEADER_SIZE + 3u * GUI_ELEMENT_SIZE));
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, gui_header_decode(packet, (size_t)received, &header));
+	TEST_ASSERT_EQUAL_UINT8(GUI_PACKET_SNAPSHOT, header.kind);
+	TEST_ASSERT_EQUAL_UINT16(3u, header.count);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
+		gui_element_decode(&packet[GUI_HEADER_SIZE + 2u * GUI_ELEMENT_SIZE], &element));
+	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_PASSENGER_CREATED, element.type);
+	TEST_ASSERT_EQUAL_UINT8(flight.id, element.flight_id);
+	TEST_ASSERT_EQUAL_UINT16(0x0123u, element.passenger_id);
+
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_stop());
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_deinit());
+}
+
 void setUp(void) {
 	atomic_store_explicit(&fake_tick, 0u, memory_order_relaxed);
 }
@@ -185,5 +225,6 @@ int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_observations_of_a_closed_flight_are_ignored);
 	RUN_TEST(test_sender_emits_snapshot_updates_and_csv_events);
+	RUN_TEST(test_snapshot_includes_unrouted_passengers);
 	return UNITY_END();
 }

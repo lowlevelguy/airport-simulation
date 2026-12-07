@@ -243,8 +243,18 @@ static size_t telemetry_build_snapshot(void) {
 
 	snapshot_passenger_count = 0u;
 	for (uint16_t i = 0u; i < GUI_PASSENGER_CAPACITY; i++) {
-		if ((passengers[i].used == true) && (passengers[i].located == true)) {
+		if (passengers[i].used == false) {
+			continue;
+		}
+		if (passengers[i].located == true) {
 			snapshot_passengers[snapshot_passenger_count++] = passengers[i];
+		} else {
+			// Created but not yet routed: the front end only learns of it from this element.
+			snapshot_elements[element_count++] = (gui_element_t){
+				.type = GUI_ELEMENT_PASSENGER_CREATED,
+				.flight_id = passengers[i].flight_id,
+				.passenger_id = passengers[i].id,
+			};
 		}
 	}
 	pending_head = 0u;
