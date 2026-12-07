@@ -10,7 +10,52 @@
 #include "telemetry.h"
 
 
+/* Private variables -----------------------------------------------------------------------------*/
+// The passenger arena: a chunk is handed to a flight at init and returned at join. The stage
+// servers may still reference a returned chunk, so the arena has two chunks per lane group.
+static passenger_t passenger_pool[FLIGHT_RUNTIME_PASSENGER_CHUNKS][FLIGHT_MAX_REGISTRATIONS];
+static bool passenger_chunk_used[FLIGHT_RUNTIME_PASSENGER_CHUNKS];
+static pthread_mutex_t passenger_pool_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+
 /* Private functions -----------------------------------------------------------------------------*/
+/**
+ * @brief Takes a free passenger chunk from the arena.
+ *
+ * @return the chunk, or @c NULL when every chunk is in use
+ */
+static passenger_t* passenger_chunk_acquire(void) {
+	passenger_t* chunk = NULL;
+
+	(void)pthread_mutex_lock(&passenger_pool_mutex);
+	for (uint8_t i = 0u; i < FLIGHT_RUNTIME_PASSENGER_CHUNKS; i++) {
+		if (passenger_chunk_used[i] == false) {
+			passenger_chunk_used[i] = true;
+			chunk = passenger_pool[i];
+			break;
+		}
+	}
+	(void)pthread_mutex_unlock(&passenger_pool_mutex);
+	return chunk;
+}
+
+/**
+ * @brief Returns @p chunk to the arena.
+ *
+ * @param chunk: chunk previously taken from the arena
+ */
+static void passenger_chunk_release(passenger_t* chunk) {
+	(void)pthread_mutex_lock(&passenger_pool_mutex);
+	for (uint8_t i = 0u; i < FLIGHT_RUNTIME_PASSENGER_CHUNKS; i++) {
+		if (passenger_pool[i] == chunk) {
+			passenger_chunk_used[i] = false;
+			break;
+		}
+	}
+	(void)pthread_mutex_unlock(&passenger_pool_mutex);
+}
+
+
 /**
  * @brief Flight timeline: generates the flight's passengers, then feeds its gate until close.
  *
@@ -66,16 +111,23 @@ flight_runtime_status_e flight_runtime_init(flight_runtime_t* runtime, flight_t*
 
 	// Leave a defined state even when the generator rejects the flight.
 	runtime->flight = NULL;
+	runtime->passengers = NULL;
 	runtime->initialized = false;
 	runtime->started = false;
 	runtime->finished = false;
 
-	if (passenger_generator_init(&runtime->generator, flight, runtime->passengers,
+	passenger_t* chunk = passenger_chunk_acquire();
+	if (chunk == NULL) {
+		return FLIGHT_RUNTIME_STATUS_INVALID;
+	}
+	if (passenger_generator_init(&runtime->generator, flight, chunk,
 			&check_in_stage) != PASSENGER_GENERATOR_STATUS_OK) {
+		passenger_chunk_release(chunk);
 		return FLIGHT_RUNTIME_STATUS_INVALID;
 	}
 
 	runtime->flight = flight;
+	runtime->passengers = chunk;
 	runtime->initialized = true;
 	return FLIGHT_RUNTIME_STATUS_OK;
 }
@@ -87,6 +139,10 @@ flight_runtime_status_e flight_runtime_start(flight_runtime_t* runtime) {
 	}
 
 	if (pthread_create(&runtime->timeline, NULL, flight_runtime_timeline, runtime) != 0) {
+		// Nothing will ever use the runtime again, so its chunk can return to the arena.
+		passenger_chunk_release(runtime->passengers);
+		runtime->passengers = NULL;
+		runtime->finished = true;
 		return FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
 	}
 	runtime->started = true;
@@ -99,12 +155,15 @@ flight_runtime_status_e flight_runtime_join(flight_runtime_t* runtime) {
 	}
 
 	if (pthread_join(runtime->timeline, NULL) != 0) {
-		// The handle cannot be joined again, so finish the lifecycle to prevent a retry.
+		// The handle cannot be joined again, so finish the lifecycle to prevent a retry. The
+		// thread may still run, so its chunk stays taken.
 		runtime->started = false;
 		runtime->finished = true;
 		return FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
 	}
 	runtime->started = false;
 	runtime->finished = true;
+	passenger_chunk_release(runtime->passengers);
+	runtime->passengers = NULL;
 	return runtime->result;
 }

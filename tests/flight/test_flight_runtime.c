@@ -22,6 +22,8 @@ static flight_t flight;
 static flight_runtime_t runtime;
 static flight_t next_flight;
 static flight_runtime_t reuse_runtime;
+// One runtime per arena chunk, plus one to prove the arena is exhausted.
+static flight_runtime_t pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS + 1u];
 
 
 /* External functions ---------------------------------------------------------------------------*/
@@ -88,6 +90,14 @@ void test_init_rejects_second_init(void) {
 	flight_init(&flight, 1u, 0u, 0u, TEST_DEPARTURE_TIME);
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_init(&runtime, &flight));
 	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID, flight_runtime_init(&runtime, &flight));
+
+	// Run it out so its arena chunk is returned to the other tests.
+	stages_init();
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_start(&runtime));
+		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_join(&runtime));
+	}
+	stages_deinit();
 }
 
 /**
@@ -172,6 +182,32 @@ void test_join_releases_lane_group_for_reuse(void) {
 }
 
 
+/**
+ * @brief The passenger arena hands out one chunk per runtime and recycles it after join.
+ */
+void test_passenger_arena_exhausts_and_recycles(void) {
+	flight_init(&flight, 1u, 0u, 0u, TEST_DEPARTURE_TIME);
+
+	for (uint8_t i = 0u; i < FLIGHT_RUNTIME_PASSENGER_CHUNKS; i++) {
+		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
+			flight_runtime_init(&pool_runtimes[i], &flight));
+	}
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_INVALID,
+		flight_runtime_init(&pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS], &flight));
+
+	// A joined flight returns its chunk, so the next runtime can take it.
+	stages_init();
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
+			flight_runtime_start(&pool_runtimes[0]));
+		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, flight_runtime_join(&pool_runtimes[0]));
+	}
+	stages_deinit();
+	TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK,
+		flight_runtime_init(&pool_runtimes[FLIGHT_RUNTIME_PASSENGER_CHUNKS], &flight));
+}
+
+
 /* Unity harness ---------------------------------------------------------------------------------*/
 void setUp(void) {
 	atomic_store_explicit(&fake_tick, 0u, memory_order_relaxed);
@@ -193,6 +229,8 @@ int main(void) {
 	RUN_TEST(test_runs_flight_lifecycle);
 	RUN_TEST(test_feeder_start_failure_is_reported);
 	RUN_TEST(test_join_releases_lane_group_for_reuse);
+	// Last: it holds every arena chunk until the process ends.
+	RUN_TEST(test_passenger_arena_exhausts_and_recycles);
 
 	return UNITY_END();
 }

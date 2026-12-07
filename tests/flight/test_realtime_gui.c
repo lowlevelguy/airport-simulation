@@ -120,9 +120,10 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	telemetry_config_t telemetry = {
 		.socket_path = TEST_SOCKET_PATH,
 		.event_log_path = TEST_EVENT_LOG,
-		// No periodic packet: the sender only wakes for events, so no timed wait expires here.
-		.snapshot_period_ms = 3600000u,
-		.heartbeat_period_ms = 3600000u,
+		// No periodic packet during the run: the sender only wakes for events, so no timed wait
+		// expires here (the fields are 16-bit milliseconds).
+		.snapshot_period_ms = UINT16_MAX,
+		.heartbeat_period_ms = UINT16_MAX,
 	};
 	flight_generator_config_t schedule;
 	uint16_t packets = 0u;
