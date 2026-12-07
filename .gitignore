@@ -2,3 +2,10 @@
 build/
 Testing/
 .clangd
+
+# ML (ml/): training runs are local, virtual environments too
+ml/runs/
+__pycache__/
+.pytest_cache/
+ml_train_launch.log
+ml_train_gate.log
