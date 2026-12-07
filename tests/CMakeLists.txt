@@ -656,8 +656,16 @@ add_cmock_test(
 		m
 )
 # Real-clock pacing plus every stage and aircraft thread under Helgrind's lockstep scheduling
-# brings this test close to the default timeout; give it room (it is ~6 s uninstrumented).
+# brings these tests close to (or past) the default timeout; give them room (both are a few
+# seconds uninstrumented).
 set_tests_properties(test_realtime_gui PROPERTIES TIMEOUT 240)
+# Under Helgrind this binary's exit reporting over its many fake-clock lockset contexts can
+# take several minutes by itself; give it room there only.
+if(DEFINED SIM_VALGRIND_TOOL AND "${SIM_VALGRIND_TOOL}" STREQUAL "helgrind")
+	set_tests_properties(test_simulation PROPERTIES TIMEOUT 1200)
+else()
+	set_tests_properties(test_simulation PROPERTIES TIMEOUT 240)
+endif()
 
 add_cmock_test(
 	NAME test_deadlines

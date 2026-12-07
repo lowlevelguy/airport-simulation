@@ -159,8 +159,8 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	TEST_ASSERT_EQUAL_UINT(0u, invalid);
 	TEST_ASSERT_TRUE(packets > 0u);
 	TEST_ASSERT_TRUE(state_packets > 0u);
-	TEST_ASSERT_EQUAL_INT(1, count_events("flight_created"));
-	TEST_ASSERT_EQUAL_INT(1, count_events("flight_finished"));
+	TEST_ASSERT_EQUAL_INT(1, count_events(",flight_created,"));
+	TEST_ASSERT_EQUAL_INT(1, count_events(",flight_finished,"));
 
 	(void)close(receiver_fd);
 	receiver_fd = -1;

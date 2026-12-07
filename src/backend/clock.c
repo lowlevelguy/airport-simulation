@@ -32,6 +32,7 @@ typedef struct {
 
 /* Private variables -----------------------------------------------------------------------------*/
 STATIC _Atomic tick_t tick_count = 0;
+static _Atomic bool tick_limit_enabled = true;
 static alarm_t alarms[ALARM_COUNT] = {0};
 
 
@@ -57,7 +58,9 @@ static void* clock_thread(void* params) {
 		const tick_t now = (tick_t)(atomic_fetch_add_explicit(&tick_count, 1u,
 			memory_order_relaxed) + 1u);
 
-		if (now == (tick_t)UINT16_MAX) {
+		if ((now == (tick_t)UINT16_MAX)
+				&& (atomic_load_explicit(&tick_limit_enabled, memory_order_relaxed)
+					== true)) {
 			/* Overflow safety: the next increment would wrap the 16-bit tick to 0 and
 			 * silently corrupt every deadline comparison in the system. Shut the process
 			 * down loudly instead (the run must fit the tick window, SAD-06). Buffered
@@ -90,6 +93,10 @@ static void* clock_thread(void* params) {
 
 
 /* Public functions ------------------------------------------------------------------------------*/
+void clock_set_tick_limit_enabled(bool enabled) {
+	atomic_store_explicit(&tick_limit_enabled, enabled, memory_order_relaxed);
+}
+
 void clock_init(void) {
 	pthread_attr_t thread_attr;
 	pthread_attr_init(&thread_attr);

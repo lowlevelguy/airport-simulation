@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -27,6 +28,17 @@ typedef enum {
  * @brief Initialises the clock: mutexes, conditions, and starts the clock thread.
  */
 void clock_init(void);
+
+/**
+ * @brief Enables or disables the automatic shutdown when the tick reaches UINT16_MAX.
+ *
+ * The shutdown (enabled by default) protects a running simulation from the 16-bit tick
+ * wrapping underneath its deadline comparisons. Callers disarm it once their run is over:
+ * afterwards the tick may wrap harmlessly during process teardown.
+ *
+ * @param enabled: true to arm the tick-limit shutdown
+ */
+void clock_set_tick_limit_enabled(bool enabled);
 
 /**
  * @brief Sets an alarm for the specified duration in ticks, and blocks the calling thread until

@@ -253,7 +253,8 @@ arrival_simulation_status_e arrival_simulation_run(const arrival_simulation_conf
 
 
 /* Integrated consumer: arriving passengers driven by aircraft on-block events --------------*/
-static _Atomic bool consumer_abort_requested;
+static pthread_mutex_t consumer_abort_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool consumer_abort_requested;
 
 static arrival_runtime_t* consumer_runtime_of(const arrival_flight_t* flight) {
 	for (uint8_t i = 0u; i < consumer_flights_created; i++) {
@@ -359,7 +360,10 @@ static void* arrival_consumer_worker(void* context) {
 	while ((ok == true)
 			&& !((consumer_flights_created == consumer_expected)
 				&& (consumer_exited_passengers == consumer_total_passengers))) {
-		if (atomic_load_explicit(&consumer_abort_requested, memory_order_acquire) == true) {
+		pthread_mutex_lock(&consumer_abort_mutex);
+		const bool abort_requested = consumer_abort_requested;
+		pthread_mutex_unlock(&consumer_abort_mutex);
+		if (abort_requested == true) {
 			ok = false;
 			result = ARRIVAL_SIMULATION_THREAD_ERROR;
 			break;
@@ -475,9 +479,40 @@ static void* arrival_consumer_worker(void* context) {
 				&& (consumer_exited_passengers == consumer_total_passengers)) {
 			break;
 		}
-		/* Poll on an absolute deadline one tick out (not a duration alarm): due times here
-		 * are tick values, and a duration alarm need not advance a substituted clock. */
-		const tick_t wake = (now < (tick_t)UINT16_MAX) ? (tick_t)(now + 1u) : now;
+		/* Wait until the next due tick (release or exit), not one tick at a time: polling
+		 * per tick rescans every passenger per tick. With nothing pending, poll on a short
+		 * stride for the next on-block event. All waits are absolute deadlines, since due
+		 * times are tick values and a duration alarm need not advance a substituted clock. */
+		tick_t wake = (tick_t)UINT16_MAX;
+		bool have_due = false;
+
+		for (uint16_t i = 0u; i < release_order_count; i++) {
+			const arrival_passenger_t* pending = release_order[i].passenger;
+			tick_t due = 0u;
+			bool has_due = true;
+
+			if (pending->state == ARRIVAL_PASSENGER_CREATED) {
+				due = pending->release_tick;
+			} else if (pending->state == ARRIVAL_PASSENGER_EXITED) {
+				has_due = false;
+			} else if (pending->flight->category == ARRIVAL_FLIGHT_INTERNATIONAL) {
+				due = (pending->passport_exit_tick > pending->flight->bags_ready_tick)
+					? pending->passport_exit_tick : pending->flight->bags_ready_tick;
+			} else {
+				due = pending->flight->bags_ready_tick;
+			}
+			if ((has_due == true) && ((have_due == false) || (due < wake))) {
+				wake = due;
+				have_due = true;
+			}
+		}
+		if (have_due == false) {
+			const uint32_t idle_wake = (uint32_t)now + 100u;
+
+			wake = (idle_wake > (uint32_t)UINT16_MAX) ? (tick_t)UINT16_MAX : (tick_t)idle_wake;
+		} else if (wake <= now) {
+			wake = (now < (tick_t)UINT16_MAX) ? (tick_t)(now + 1u) : now;
+		}
 
 		if (clock_set_alarm_until(wake) != CLOCK_STATUS_OK) {
 			ok = false;
@@ -508,7 +543,7 @@ arrival_simulation_status_e arrival_simulation_consumer_start(const flight_t* ar
 	consumer_exited_passengers = 0u;
 	release_order_count = 0u;
 	consumer_result = ARRIVAL_SIMULATION_OK;
-	atomic_store_explicit(&consumer_abort_requested, false, memory_order_release);
+	consumer_abort_requested = false;
 
 	arrival_simulation_config_t config;
 	arrival_simulation_config_default(&config);
@@ -545,5 +580,7 @@ arrival_simulation_status_e arrival_simulation_consumer_join(void) {
 }
 
 void arrival_simulation_consumer_abort(void) {
-	atomic_store_explicit(&consumer_abort_requested, true, memory_order_release);
+	pthread_mutex_lock(&consumer_abort_mutex);
+	consumer_abort_requested = true;
+	pthread_mutex_unlock(&consumer_abort_mutex);
 }

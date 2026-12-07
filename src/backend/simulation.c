@@ -213,6 +213,7 @@ STATIC simulation_status_e simulation_fail(simulation_status_e status, uint8_t c
 			(void)flight_runtime_join(&simulation_runtimes[i]);
 		}
 	}
+	clock_set_tick_limit_enabled(false);
 	return status;
 }
 
@@ -325,6 +326,7 @@ simulation_status_e simulation_run(const flight_generator_config_t* config) {
 			? SIMULATION_STATUS_CLOCK_ERROR : SIMULATION_STATUS_THREAD_ERROR;
 	}
 
+	clock_set_tick_limit_enabled(false);
 	LOG_INFO("simulation finished: %u flights ran to their gate close",
 		(unsigned)config->flight_count);
 	return SIMULATION_STATUS_OK;

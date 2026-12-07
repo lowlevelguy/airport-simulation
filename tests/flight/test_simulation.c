@@ -61,6 +61,10 @@ static flight_generator_config_t config;
 
 
 /* External functions ---------------------------------------------------------------------------*/
+void clock_set_tick_limit_enabled(bool enabled) {
+	(void)enabled;	// the fake tick never arms the real tick-limit shutdown
+}
+
 clock_status_e clock_set_alarm(tick_t duration) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	if ((fail_generator_alarm == true)
