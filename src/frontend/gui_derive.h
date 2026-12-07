@@ -80,6 +80,7 @@ typedef struct {
 	uint8_t slot;				// tag slot of the flight
 	bool alert;					// a warning (drawn on the alert fill), otherwise Slate Dark
 	char text[GUI_BANNER_TEXT];
+	uint8_t flight_id;			// wire flight_id of the flight it announces
 } gui_banner_event_t;
 
 /** Banners waiting or shown, oldest first; the oldest is dropped on overflow (it is stale). */
@@ -268,12 +269,55 @@ int32_t gui_derive_banners(const gui_store_t* store, tick_t prev, tick_t now,
 void gui_banners_init(gui_banners_t* banners);
 
 /**
+ * @brief The latest event: the deadline banner most recently crossed, at @p now, by a flight
+ * holding a gate (the bottom strip shows it while nothing is inspected).
+ *
+ * @param store: the store
+ * @param now: the current tick
+ * @param out: the banner, filled when one is found
+ *
+ * @return true when a flight holding a gate has crossed at least one deadline
+ *
+ * @details Derived from the model alone, not from the banners queued: a frame's tick step of a
+ * minute or more queues none (gui_derive_banners()), and a front end started late has queued
+ * none, yet both show the same latest event. Of crossings at the same tick, the one
+ * gui_derive_banners() lists last is taken.
+ */
+bool gui_derive_latest_banner(const gui_store_t* store, tick_t now, gui_banner_event_t* out);
+
+/**
  * @brief Queues a banner; when the ring is full the oldest is dropped.
  *
  * @param banners: the ring
  * @param event: the banner
  */
 void gui_banners_push(gui_banners_t* banners, const gui_banner_event_t* event);
+
+/**
+ * @brief Whether a banner still announces the present: the flight it names still holds its slot
+ * and is still in the state the banner announces.
+ *
+ * @param store: the store
+ * @param event: the banner
+ * @param now: the current tick
+ *
+ * @return true while the flight is in check-in (CHECKIN_OPEN, CHECKIN_WARN), waiting for
+ * boarding (CHECKIN_CLOSED), boarding (BOARD_OPEN, GATE_WARN) or closed (GATE_CLOSED); false
+ * once it has moved on, or when no flight, or another flight, holds the slot
+ */
+bool gui_banner_current(const gui_store_t* store, const gui_banner_event_t* event, tick_t now);
+
+/**
+ * @brief Drops every queued banner that is no longer current (gui_banner_current()), keeping the
+ * order of the others; when the shown one is dropped, the next one starts afresh.
+ *
+ * @param banners: the ring
+ * @param store: the store
+ * @param now: the current tick
+ *
+ * @return the number of banners dropped
+ */
+int32_t gui_banners_prune(gui_banners_t* banners, const gui_store_t* store, tick_t now);
 
 /**
  * @brief Advances real time: the shown banner retires after GUI_BANNER_MS, or after

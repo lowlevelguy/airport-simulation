@@ -128,16 +128,6 @@ void gui_view_header(int32_t x, int32_t y, int32_t w, uint8_t slot, const char* 
 	const gui_countdown_t* cd, tick_t now);
 
 /**
- * @brief The assigned flight of a check-in group.
- *
- * @param store: the store
- * @param group: check-in group 0..3
- *
- * @return its index in gui_store_t.flights, or -1
- */
-int32_t gui_view_flight_of_group(const gui_store_t* store, uint8_t group);
-
-/**
  * @brief Draws a lane-ID plate (key G): Cream text on an Ink pill.
  *
  * @param app: the state

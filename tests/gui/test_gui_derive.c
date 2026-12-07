@@ -606,6 +606,126 @@ static void test_banner_ring_drops_oldest_on_overflow(void) {
 	TEST_ASSERT_NULL(gui_banners_current(&ring));
 }
 
+static void test_banner_current_while_its_state_lasts(void) {
+	gui_banner_event_t out[8];
+	const struct {
+		int32_t minutes;		// the banner's deadline
+		int32_t until;			// ... and the end of the state it announces
+	} cases[6] = {
+		{180, 60}, {75, 60}, {60, 40}, {40, 15}, {25, 15}, {15, -32768},
+	};
+
+	add_flight(7, DEP7, 1, 2);
+	send(GUI_PACKET_UPDATE);
+
+	for (int32_t i = 0; i < 6; i++) {
+		int32_t th = cases[i].minutes * MIN;
+		TEST_ASSERT_EQUAL_INT32(1, gui_derive_banners(&store, at(DEP7, th + 1), at(DEP7, th),
+			out, 8));
+		TEST_ASSERT_EQUAL_UINT8(7, out[0].flight_id);
+		TEST_ASSERT_TRUE(gui_banner_current(&store, &out[0], at(DEP7, th)));
+		if (cases[i].until > -32768) {
+			int32_t end = cases[i].until * MIN;
+			TEST_ASSERT_TRUE(gui_banner_current(&store, &out[0], at(DEP7, end + 1)));
+			TEST_ASSERT_FALSE(gui_banner_current(&store, &out[0], at(DEP7, end)));
+		} else {
+			TEST_ASSERT_TRUE(gui_banner_current(&store, &out[0], at(DEP7, 0)));
+		}
+	}
+
+	// Another flight in its slot, or none: not current
+	TEST_ASSERT_EQUAL_INT32(1, gui_derive_banners(&store, at(DEP7, (40 * MIN) + 1),
+		at(DEP7, 40 * MIN), out, 8));
+	add_flight(8, DEP7, 0, 2);		// takes gate 2 from flight 7
+	send(GUI_PACKET_UPDATE);
+	TEST_ASSERT_FALSE(gui_banner_current(&store, &out[0], at(DEP7, 40 * MIN)));
+	out[0].slot = 3;
+	TEST_ASSERT_FALSE(gui_banner_current(&store, &out[0], at(DEP7, 40 * MIN)));
+	out[0].slot = GUI_SLOT_UNKNOWN;
+	TEST_ASSERT_FALSE(gui_banner_current(&store, &out[0], at(DEP7, 40 * MIN)));
+}
+
+static void test_banner_prune_drops_passed_events_in_order(void) {
+	static gui_banners_t ring;	// static: the ring alone is near the stack-usage limit
+	gui_banner_event_t out[8];
+	gui_banner_event_t warn;
+	gui_banner_event_t board;
+	gui_banner_event_t gone;
+
+	add_flight(7, DEP7, 1, 2);
+	add_flight(9, (tick_t)(DEP7 + (10 * MIN)), 0, 0);
+	send(GUI_PACKET_UPDATE);
+
+	// Flight 7's gate warning (current until its T-15); flight 9, leaving 10 minutes later, has
+	// opened boarding (current until its own T-15); and a banner of a flight never stored
+	TEST_ASSERT_EQUAL_INT32(1, gui_derive_banners(&store, at(DEP7, (25 * MIN) + 1),
+		at(DEP7, 25 * MIN), out, 8));
+	warn = out[0];
+	TEST_ASSERT_EQUAL_INT32(1, gui_derive_banners(&store, at(DEP7 + (10 * MIN), (40 * MIN) + 1),
+		at(DEP7 + (10 * MIN), 40 * MIN), out, 8));
+	board = out[0];
+	TEST_ASSERT_EQUAL_STRING("FL009 BOARDING OPEN", board.text);
+	gone = warn;
+	gone.flight_id = 3;
+	(void)strncpy(gone.text, "GONE", sizeof(gone.text));
+
+	gui_banners_init(&ring);
+	gui_banners_push(&ring, &warn);
+	gui_banners_push(&ring, &gone);
+	gui_banners_push(&ring, &board);
+	gui_banners_update(&ring, 100);
+
+	// Everything current but the unknown flight: the shown one keeps its time
+	TEST_ASSERT_EQUAL_INT32(1, gui_banners_prune(&ring, &store, at(DEP7, 25 * MIN)));
+	TEST_ASSERT_EQUAL_INT32(2, ring.count);
+	TEST_ASSERT_EQUAL_UINT32(100, ring.shown_ms);
+	TEST_ASSERT_EQUAL_STRING(warn.text, gui_banners_current(&ring)->text);
+
+	// Flight 7's gate closes: its warning has passed and is dropped; flight 9's banner is next
+	TEST_ASSERT_EQUAL_INT32(1, gui_banners_prune(&ring, &store, at(DEP7, 15 * MIN)));
+	TEST_ASSERT_EQUAL_INT32(1, ring.count);
+	TEST_ASSERT_EQUAL_UINT32(0, ring.shown_ms);
+	TEST_ASSERT_EQUAL_STRING("FL009 BOARDING OPEN", gui_banners_current(&ring)->text);
+
+	TEST_ASSERT_EQUAL_INT32(1, gui_banners_prune(&ring, &store, at(DEP7 + (10 * MIN), 15 * MIN)));
+	TEST_ASSERT_NULL(gui_banners_current(&ring));
+	TEST_ASSERT_EQUAL_INT32(0, gui_banners_prune(&ring, &store, at(DEP7, 0)));
+}
+
+static void test_latest_banner_is_the_most_recent_crossing(void) {
+	gui_banner_event_t e;
+
+	// Nothing before the first deadline, nor without a flight at a gate
+	TEST_ASSERT_FALSE(gui_derive_latest_banner(&store, at(DEP7, GUI_T_CHECKIN_OPEN), &e));
+	add_flight(7, DEP7, 1, 2);
+	add_flight(9, (tick_t)(DEP7 + (10 * MIN)), 0, 0);
+	send(GUI_PACKET_UPDATE);
+	TEST_ASSERT_FALSE(gui_derive_latest_banner(&store, at(DEP7, GUI_T_CHECKIN_OPEN + 1), &e));
+
+	// Flight 7 opens check-in; flight 9 ten minutes later
+	TEST_ASSERT_TRUE(gui_derive_latest_banner(&store, at(DEP7, GUI_T_CHECKIN_OPEN), &e));
+	TEST_ASSERT_EQUAL_STRING("FL007 CHECK-IN OPEN", e.text);
+	TEST_ASSERT_EQUAL_UINT8(2, e.slot);
+	TEST_ASSERT_EQUAL_UINT8(7, e.flight_id);
+	TEST_ASSERT_TRUE(gui_derive_latest_banner(&store, at(DEP7, GUI_T_CHECKIN_OPEN - (10 * MIN)),
+		&e));
+	TEST_ASSERT_EQUAL_STRING("FL009 CHECK-IN OPEN", e.text);
+	TEST_ASSERT_EQUAL_UINT8(0, e.slot);
+
+	// Flight 7's gate warning (T-25) is more recent than flight 9's boarding (its T-40, at
+	// flight 7's T-30), and stays the latest event long after its banner has gone
+	TEST_ASSERT_TRUE(gui_derive_latest_banner(&store, at(DEP7, 20 * MIN), &e));
+	TEST_ASSERT_EQUAL_STRING("FL007 GATE CLOSES T-10M", e.text);
+	TEST_ASSERT_TRUE(e.alert);
+	TEST_ASSERT_EQUAL(GUI_BANNER_GATE_WARN, e.kind);
+
+	// Same tick: the one gui_derive_banners() lists last (the higher slot)
+	add_flight(8, DEP7, 0, 0);		// takes gate 0 from flight 9
+	send(GUI_PACKET_UPDATE);
+	TEST_ASSERT_TRUE(gui_derive_latest_banner(&store, at(DEP7, GUI_T_GATE_CLOSE), &e));
+	TEST_ASSERT_EQUAL_STRING("FL007 GATE CLOSED", e.text);
+}
+
 
 /* Tests: flow ---------------------------------------------------------------*/
 static void test_flow_rate(void) {
@@ -682,6 +802,9 @@ int main(void) {
 	RUN_TEST(test_no_banners_on_jumps_or_unassigned);
 	RUN_TEST(test_banner_ring_timing);
 	RUN_TEST(test_banner_ring_drops_oldest_on_overflow);
+	RUN_TEST(test_banner_current_while_its_state_lasts);
+	RUN_TEST(test_banner_prune_drops_passed_events_in_order);
+	RUN_TEST(test_latest_banner_is_the_most_recent_crossing);
 	RUN_TEST(test_flow_rate);
 	RUN_TEST(test_flow_rate_across_time_wrap);
 	return UNITY_END();

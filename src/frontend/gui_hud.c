@@ -102,7 +102,7 @@ STATIC const hud_help_line_t hud_help[HUD_HELP_LINES] = {
 	{"TAB", "NEXT VIEW"},
 	{"CLICK", "OPEN / PIN / MARK"},
 	{"F1-F4", "HIGHLIGHT FLIGHT"},
-	{"ESC", "HELP / UNPIN / MAP"},
+	{"ESC", "HELP / CLEAR / MAP"},
 	{"G", "LANE IDS"},
 	{"F11", "FULLSCREEN"},
 	{"H", "THIS HELP"},
@@ -393,6 +393,20 @@ STATIC void hud_card(gui_app_t* app, uint8_t slot) {
 }
 
 /**
+ * @brief Whether a passenger is stored and marked missed.
+ *
+ * @param app: the state
+ * @param id: passenger_id
+ *
+ * @return true when it is marked missed
+ */
+STATIC bool hud_pax_missed(const gui_app_t* app, uint16_t id) {
+	int32_t idx = gui_store_find_pax(&app->store, id);
+
+	return (idx >= 0) && (app->store.pax[idx].missed == true);
+}
+
+/**
  * @brief Writes the inspector line of a passenger.
  *
  * @param app: the state
@@ -481,14 +495,15 @@ STATIC void hud_inspect_lane(const gui_app_t* app, char* line, size_t max_chars,
 }
 
 /**
- * @brief Draws the bottom strip: the inspector (pinned item, else hovered one), the
- * dropped-packet counter and the tag legend.
+ * @brief Draws the bottom strip: the inspector (pinned item, else hovered one, else the latest
+ * event), the dropped-packet counter and the tag legend.
  *
  * @param app: the state
  */
 STATIC void hud_bottom_strip(const gui_app_t* app) {
 	char text[HUD_TEXT_BUF];
 	char line[HUD_INSPECT_MAX + 8];
+	gui_banner_event_t latest = {0};
 
 	gfx_rect(0, HUD_BOTTOM_Y, GUI_CANVAS_W, GUI_BOTTOM_H, GUI_INK);
 	gfx_rect(0, HUD_BOTTOM_Y, GUI_CANVAS_W, 1, GUI_SLATE_D);
@@ -517,7 +532,7 @@ STATIC void hud_bottom_strip(const gui_app_t* app) {
 		bool missed = false;
 		char fields[HUD_INSPECT_MAX] = {0};
 		int32_t room = drop_x - HUD_TEXT_X - GUI_FONT_CELL_W;
-		if (item->kind == (uint8_t)GUI_HIT_PAX) {
+		if ((item->kind == (uint8_t)GUI_HIT_PAX) && (hud_pax_missed(app, item->id) == true)) {
 			room -= gui_text_width("MISSED") + 4 + GUI_FONT_CELL_W;	// keep room for the pill
 		}
 
@@ -540,6 +555,12 @@ STATIC void hud_bottom_strip(const gui_app_t* app) {
 			int32_t px = HUD_TEXT_X + gui_text_width(line) + GUI_FONT_CELL_W;
 			(void)gui_draw_pill(px, HUD_STRIP_TEXT_Y - 1, "MISSED", GUI_ALERT_FILL, GUI_CREAM);
 		}
+	} else if (gui_derive_latest_banner(&app->store, app->now, &latest) == true) {
+		// Nothing inspected: the latest event, also once its banner has gone
+		(void)snprintf(line, sizeof(line), "LAST: %s", latest.text);
+		gfx_text(HUD_TEXT_X, HUD_STRIP_TEXT_Y, line, GUI_SLATE_L);
+	} else {
+		// nothing to show before the first deadline
 	}
 
 	// Legend: the four departing tags, the missed marker and the unknown flight's tag
