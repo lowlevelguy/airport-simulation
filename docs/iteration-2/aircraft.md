@@ -280,10 +280,14 @@ the arrival-passenger track exists (its stub pushes against AC-SAD-06's header).
    tests pass unmodified); one arriving flight produces landing → taxi-in → on-block in order
    with the published tick equal to the on-block event tick; alarm failure in a feeder reports
    `CLOCK_ERROR`.
-5. **Driver and app wiring** (AC-SAD-07). Tests (extend `test_simulation`): a full run's CSV
-   shows per departing flight taxi-out/takeoff at or after T and per arriving flight the
-   landing→on-block chain, with the two paths' IDs disjoint; passenger deadline assertions from
-   iteration 1 pass unchanged; injected feeder failures join everything started.
+5. **Driver and app wiring** (AC-SAD-07) — **done together with step 4** (`50bcf76`): the
+   feeders run inside `simulation_run`, so starting/joining them, generating the arrival
+   schedule there, the `main.c` init/deinit ordering and the `test_simulation` extensions
+   (full-run CSV chains, disjoint ID ranges, iteration-1 passenger assertions unchanged,
+   feeder-failure joins) all landed in the step-4 commit; splitting them would have left the
+   app hanging on uninitialised lanes between commits. One weakening: taxi-out-at-T is
+   asserted by CSV row order under the fake clock (its tick wraps during a full run); the
+   tick comparison itself is verified on the real clock in step 6.
 6. **App run and full verification.** `main.c` ordering, fast-clock end-to-end run (the
    `-DREALTIME_TO_SIMULATION_MULTIPLIER=8000` build): exit 0, CSV carries all five aircraft
    events ending with drained queues, `tools/metrics.py --csv` accepts the log. Full preset
