@@ -28,6 +28,9 @@ typedef enum {
  * and neither it, its passenger storage nor the flight may be freed or reused while the run
  * continues. A lane group may be reused only after this runtime has been joined, so join each
  * flight before starting the next one that shares its @c lane_group_idx.
+ *
+ * @note The timeline reports the flight to telemetry when it starts and releases it when the
+ * timeline ends, so the flight is live from its check-in opening until its gate closes (SDD-21).
  */
 typedef struct {
 	flight_t* flight;

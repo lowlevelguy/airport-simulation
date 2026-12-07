@@ -422,6 +422,33 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_simulation
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+		${STAGE_SOURCES}
+		${TELEMETRY_SOURCES}
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
+
+add_cmock_test(
 	NAME test_deadlines
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/stage/test_deadlines.c

@@ -5,6 +5,59 @@ Newest first.
 
 ---
 
+## 2026-12-07 — simulation driver (`simulation.[ch]`)
+
+Added the driver that the plan was missing between the schedule and the per-flight runtime:
+`src/backend/simulation.[ch]`, with one entry point, `simulation_run(config)`. It generates the
+schedule with `flight_generator_generate`, then takes the flights in departure order: it waits
+for the flight's check-in opening (T-180), joins the previous flight that used the same lane
+group, and starts that flight's `flight_runtime`. The run ends when every flight's runtime is
+joined. The schedule and the runtimes live in file-scope static storage for the whole run, as
+the stage servers keep pointers into them (SDD-15, SDD-21). A process runs one simulation: a
+second `simulation_run` returns `INVALID` instead of clearing storage the stage servers may
+still reference and reusing flight identifiers that telemetry has already seen. An invalid
+generator configuration is mapped to `INVALID`; only a schedule that cannot fit is
+`SCHEDULE_ERROR`.
+
+The lane group is the scarce resource: one check-in lane group, one gate slot and one telemetry
+flight slot per group index, so the driver joins the previous flight of a group before the next
+one starts. The generator already guarantees that the previous flight's gate has closed by then.
+
+**Flight lifecycle moved to the runtime.** `flight_init` used to announce the flight to
+telemetry, but the flight generator creates every flight of the schedule up front, and telemetry
+holds one live flight per group: with the default schedule of 8 flights over 4 groups, the fifth
+`flight_init` aborted the process. `flight_init` is now a plain constructor, and the flight
+runtime tells telemetry that its flight becomes live when the timeline starts and that it
+closes when the timeline ends. A flight is therefore reported exactly while it is active, and
+the group's telemetry slot is free before the next flight in that group starts.
+
+**Telemetry tolerates released passengers.** `telemetry_flight_finished` releases the flight's
+passengers, but some of them are still queued upstream when the gate closes, and they are
+observed again when the queues drain. Those observations returned `STATE_ERROR`, which the
+callers turn into `abort()`. `telemetry_passenger_moved` and `telemetry_passenger_removed` now
+ignore an observation of a passenger whose flight has closed and released it, and log it at
+debug level; an observation of a passenger that was never tracked is still an error. The event
+log loses the late stage events of those passengers (a handful per flight at most).
+
+Added `tests/flight/test_simulation.c` and its target: an invalid configuration and a schedule
+that cannot fit are rejected, the whole schedule of 8 flights runs with every lane group reused
+and every flight reported in the CSV event log (a second run is rejected), a worker that cannot
+be created is reported as a thread error, and a clock that refuses the driver's alarm is reported
+as a clock error. The fake clock is guarded by a mutex
+instead of C11 atomics: helgrind cannot model the atomics and reported the concurrent access of
+the stage workers as a data race. `tests/telemetry/test_telemetry.c` now announces its flight
+explicitly, since `flight_init` no longer does, and covers the new rule that the observations of
+a closed flight's passengers are ignored while an untracked passenger of a live flight is still
+an error.
+
+Debug/asan/tsan/valgrind/helgrind all 21/21, the new test stable over 350 native runs, the
+strict `-Werror` module compile clean and `git diff --check` clean.
+
+Left for later: the application entry point that calls the driver (the CMake file still defines
+no executable), and a production teardown path for the stages.
+
+---
+
 ## 2026-12-07 — runtime coordinator (`flight_runtime.[ch]`)
 
 Added the per-flight runtime the plan deferred: `src/backend/flight_runtime.[ch]`,

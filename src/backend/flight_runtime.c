@@ -7,11 +7,15 @@
 #include "log.h"
 #include "stages/check_in.h"
 #include "stages/stages.h"
+#include "telemetry.h"
 
 
 /* Private functions -----------------------------------------------------------------------------*/
 /**
  * @brief Flight timeline: generates the flight's passengers, then feeds its gate until close.
+ *
+ * The flight is live from the start of the timeline until its gate closes, so telemetry learns
+ * about it here and releases it when the timeline ends.
  *
  * @param params: the flight_runtime_t to run
  *
@@ -21,27 +25,31 @@ static void* flight_runtime_timeline(void* params) {
 	flight_runtime_t* runtime = params;
 	assert(runtime != NULL);
 
-	if (passenger_generator_start(&runtime->generator) != PASSENGER_GENERATOR_STATUS_OK) {
-		runtime->result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
-		return NULL;
-	}
+	telemetry_require_ok(telemetry_flight_created(runtime->flight), "flight creation");
 
-	const bool feeder_started = stages_start_gate_feeder(runtime->flight);
-	const passenger_generator_status_e generator =
-		passenger_generator_join(&runtime->generator);
 	flight_runtime_status_e result = FLIGHT_RUNTIME_STATUS_OK;
 
-	if (feeder_started == false) {
+	if (passenger_generator_start(&runtime->generator) != PASSENGER_GENERATOR_STATUS_OK) {
 		result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
-	} else if (stages_join_gate_feeder(runtime->flight) == false) {
-		result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
+	} else {
+		const bool feeder_started = stages_start_gate_feeder(runtime->flight);
+		const passenger_generator_status_e generator =
+			passenger_generator_join(&runtime->generator);
+
+		if (feeder_started == false) {
+			result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
+		} else if (stages_join_gate_feeder(runtime->flight) == false) {
+			result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
+		}
+
+		if (generator == PASSENGER_GENERATOR_STATUS_CLOCK_ERROR) {
+			result = FLIGHT_RUNTIME_STATUS_CLOCK_ERROR;
+		} else if (generator != PASSENGER_GENERATOR_STATUS_OK) {
+			result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
+		}
 	}
 
-	if (generator == PASSENGER_GENERATOR_STATUS_CLOCK_ERROR) {
-		result = FLIGHT_RUNTIME_STATUS_CLOCK_ERROR;
-	} else if (generator != PASSENGER_GENERATOR_STATUS_OK) {
-		result = FLIGHT_RUNTIME_STATUS_THREAD_ERROR;
-	}
+	telemetry_require_ok(telemetry_flight_finished(runtime->flight), "flight completion");
 
 	runtime->result = result;
 	LOG_DEBUG("flight %u timeline finished (status %d)",
