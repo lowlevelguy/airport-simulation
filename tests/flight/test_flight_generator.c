@@ -313,16 +313,12 @@ void test_generate_rejects_invalid_arguments_and_overflow(void) {
 	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
 		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
 
-	// The exclusive horizon end must fit in uint32_t; schedules beyond uint16_t are valid.
+	// The last departure must fit in tick_t (uint16_t); a horizon crossing the 16-bit tick
+	// range is invalid.
 	flight_generator_config_default(&cfg);
 	cfg.flight_count = 2u;
-	cfg.earliest_departure = UINT32_MAX - 10001u;
+	cfg.earliest_departure = 60000u;
 	cfg.horizon_ticks = 10000u;
-	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
-		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
-	assert_valid_schedule(&cfg, flights, cfg.flight_count);
-
-	cfg.horizon_ticks = 10002u;
 	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
 		flight_generator_generate(&cfg, flights, TEST_FLIGHTS_CAPACITY));
 }

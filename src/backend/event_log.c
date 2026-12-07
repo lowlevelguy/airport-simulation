@@ -80,6 +80,11 @@ static uint8_t event_log_arrival_rank(event_log_type_e type) {
 		case EVENT_LOG_MISSED_AT_GATE:
 		case EVENT_LOG_BOARDED:
 		case EVENT_LOG_FLIGHT_FINISHED:
+		case EVENT_LOG_LANDING:
+		case EVENT_LOG_TAXI_IN:
+		case EVENT_LOG_ON_BLOCK:
+		case EVENT_LOG_TAXI_OUT:
+		case EVENT_LOG_TAKEOFF:
 			return UINT8_MAX;
 		case EVENT_LOG_ARRIVAL_FLIGHT_CREATED: return 0u;
 		case EVENT_LOG_ARRIVAL_PASSENGER_CREATED: return 1u;

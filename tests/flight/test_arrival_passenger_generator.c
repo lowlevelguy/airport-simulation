@@ -96,7 +96,7 @@ void test_invalid_arguments_and_release_tick_overflow_are_rejected(void) {
 
 	config.release_window_ticks = 1200u;
 	config.release_start_delay_ticks = 600u;
-	flight.touchdown_tick = UINT32_MAX - 1000u;
+	flight.touchdown_tick = UINT16_MAX - 1000u;
 	TEST_ASSERT_EQUAL_INT(ARRIVAL_PASSENGER_GENERATOR_STATUS_INVALID,
 		arrival_passenger_generator_init(&config));
 }

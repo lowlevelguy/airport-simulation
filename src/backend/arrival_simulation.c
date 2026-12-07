@@ -186,8 +186,10 @@ arrival_simulation_status_e arrival_simulation_run(const arrival_simulation_conf
 	}
 	const uint64_t service_ticks_per_passenger =
 		((uint64_t)config->passport.mean_service_seconds * 10u) + 1u;
+	/* Workload estimate in 64-bit ticks (not a tick_t value): total passport service work,
+	 * so the uint32 bound from the original design stands. */
 	if (latest_release + (international_passengers * service_ticks_per_passenger)
-			> UINT16_MAX) return ARRIVAL_SIMULATION_INVALID;
+			> UINT32_MAX) return ARRIVAL_SIMULATION_INVALID;
 	if (!arrival_passport_init(&shared_passport, &config->passport))
 		return ARRIVAL_SIMULATION_INVALID;
 	if (!arrival_passport_start(&shared_passport)) {

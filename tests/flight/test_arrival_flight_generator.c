@@ -96,17 +96,17 @@ void test_duplicate_touchdown_ticks_are_sorted_by_flight_id(void) {
 	}
 }
 
-void test_schedule_after_old_16_bit_horizon_is_valid(void) {
+void test_schedule_near_latest_tick_horizon_is_valid(void) {
 	arrival_flight_generator_config_t config = {0};
 	arrival_flight_generator_config_default(&config);
 	config.flight_count = 1u;
-	config.earliest_touchdown = 70000u;
-	config.horizon_ticks = 1200u;
+	config.earliest_touchdown = 60000u;
+	config.horizon_ticks = 1000u;
 	config.touchdown_granularity_ticks = 600u;
 
 	TEST_ASSERT_EQUAL_INT(ARRIVAL_FLIGHT_GENERATOR_STATUS_OK,
 		arrival_flight_generator_generate(&config, flights, ARRIVAL_SIMULATION_MAX_FLIGHTS));
-	TEST_ASSERT_TRUE(flights[0].touchdown_tick >= 70000u);
+	TEST_ASSERT_TRUE(flights[0].touchdown_tick >= 60000u);
 }
 
 void test_invalid_arguments_and_tick_overflow_are_rejected(void) {
@@ -119,12 +119,12 @@ void test_invalid_arguments_and_tick_overflow_are_rejected(void) {
 	TEST_ASSERT_EQUAL_INT(ARRIVAL_FLIGHT_GENERATOR_STATUS_INVALID,
 		arrival_flight_generator_generate(&config, flights, 1u));
 
-	config.earliest_touchdown = UINT32_MAX - 2u;
+	config.earliest_touchdown = UINT16_MAX - 2u;
 	config.horizon_ticks = 4u;
 	TEST_ASSERT_EQUAL_INT(ARRIVAL_FLIGHT_GENERATOR_STATUS_INVALID,
 		arrival_flight_generator_generate(&config, flights, ARRIVAL_SIMULATION_MAX_FLIGHTS));
 
-	config.earliest_touchdown = UINT32_MAX - 100u;
+	config.earliest_touchdown = UINT16_MAX - 100u;
 	config.horizon_ticks = 10u;
 	config.bags_delay_ticks = 200u;
 	TEST_ASSERT_EQUAL_INT(ARRIVAL_FLIGHT_GENERATOR_STATUS_INVALID,
@@ -143,7 +143,7 @@ int main(void) {
 	RUN_TEST(test_equal_seed_and_config_produce_identical_schedule);
 	RUN_TEST(test_category_percent_edges_are_exact);
 	RUN_TEST(test_duplicate_touchdown_ticks_are_sorted_by_flight_id);
-	RUN_TEST(test_schedule_after_old_16_bit_horizon_is_valid);
+	RUN_TEST(test_schedule_near_latest_tick_horizon_is_valid);
 	RUN_TEST(test_invalid_arguments_and_tick_overflow_are_rejected);
 	return UNITY_END();
 }
