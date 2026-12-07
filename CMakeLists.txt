@@ -79,6 +79,7 @@ option(SIM_BUILD_GUI "Build the GUI front end (fetches raylib)" OFF)
 # ---- Targets ----------------------------------------------------------------------
 set(SIM_BACKEND_SOURCES
 	src/backend/main.c
+	src/backend/aircraft.c
 	src/backend/clock.c
 	src/backend/event_log.c
 	src/backend/flight.c

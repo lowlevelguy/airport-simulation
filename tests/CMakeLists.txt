@@ -441,6 +441,23 @@ add_cmock_test(
 )
 
 add_cmock_test(
+	NAME test_aircraft
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	COMPILE_DEFS
+		BUILD_TESTING
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
 	NAME test_simulation
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_simulation.c

@@ -25,6 +25,11 @@ static const char* event_log_type_name(event_log_type_e type) {
 		case EVENT_LOG_MISSED_AT_GATE:		return "missed_at_gate";
 		case EVENT_LOG_BOARDED:				return "boarded";
 		case EVENT_LOG_FLIGHT_FINISHED:		return "flight_finished";
+		case EVENT_LOG_LANDING:				return "landing";
+		case EVENT_LOG_TAXI_IN:				return "taxi_in";
+		case EVENT_LOG_ON_BLOCK:			return "on_block";
+		case EVENT_LOG_TAXI_OUT:			return "taxi_out";
+		case EVENT_LOG_TAKEOFF:				return "takeoff";
 		default:							return NULL;
 	}
 }
