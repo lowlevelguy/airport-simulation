@@ -78,7 +78,7 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 	}
 }
 
-void lane_serve(lane_t* lane) {
+tick_t lane_serve(lane_t* lane) {
 	float service_ms = random_exp(lane->mean_serving_time,
 		5.0f * lane->mean_serving_time);
 	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
@@ -90,6 +90,7 @@ void lane_serve(lane_t* lane) {
 	(void)status;
 	atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 		memory_order_relaxed);
+	return duration;
 }
 
 void stage_init_lanes(lane_t* lanes, passenger_t* (*buffers)[STAGE_LANE_CAPACITY],

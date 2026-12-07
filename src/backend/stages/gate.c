@@ -153,11 +153,11 @@ static void* gate_server(void* params) {
 				break;
 		}
 
-		lane_serve(lane);
+		const tick_t service = lane_serve(lane);
 		telemetry_require_ok(telemetry_passenger_removed(passenger,
 			EVENT_LOG_BOARDED), "passenger boarding");
-		LOG_INFO("passenger %u boarded flight %u",
-			(unsigned)passenger->id, (unsigned)passenger->flight->id);
+		LOG_INFO("passenger %u boarded flight %u after %u ticks of service",
+			(unsigned)passenger->id, (unsigned)passenger->flight->id, (unsigned)service);
 	}
 
 	return NULL;

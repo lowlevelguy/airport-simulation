@@ -75,9 +75,9 @@ static void* check_in_server(void* params) {
 				break;
 		}
 
-		lane_serve(lane);
-		LOG_DEBUG("check-in served passenger %u (flight %u), forwarding to passport",
-			(unsigned)passenger->id, (unsigned)passenger->flight->id);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("check-in served passenger %u (flight %u) in %u ticks, forwarding to passport",
+			(unsigned)passenger->id, (unsigned)passenger->flight->id, (unsigned)service);
 		lane_forward_passenger(&departure_passport_stage, passenger, NULL);
 	}
 

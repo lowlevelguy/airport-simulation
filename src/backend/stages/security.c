@@ -28,7 +28,9 @@ static void* security_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		lane_serve(lane);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("security served passenger %u in %u ticks",
+			(unsigned)passenger->id, (unsigned)service);
 		if (passenger->flight == NULL) {
 			LOG_ERROR("security: passenger %u has no flight", (unsigned)passenger->id);
 			abort();

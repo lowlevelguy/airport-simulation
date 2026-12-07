@@ -27,9 +27,9 @@ static void* passport_server(void* params) {
 
 	passenger_t* passenger = NULL;
 	while (lane_take_passenger(lane, &passenger) == true) {
-		lane_serve(lane);
-		LOG_DEBUG("passport served passenger %u (flight %u), forwarding to security",
-			(unsigned)passenger->id, (unsigned)passenger->flight->id);
+		const tick_t service = lane_serve(lane);
+		LOG_DEBUG("passport served passenger %u (flight %u) in %u ticks, forwarding to security",
+			(unsigned)passenger->id, (unsigned)passenger->flight->id, (unsigned)service);
 		lane_forward_passenger(&departure_security_stage, passenger, NULL);
 	}
 

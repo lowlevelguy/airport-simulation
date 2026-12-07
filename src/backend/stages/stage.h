@@ -94,8 +94,10 @@ void lane_forward_passenger(stage_t* next, passenger_t* passenger,
 
 /**
  * @brief Serves one passenger on @p lane: draws a service time, waits it out and stamps the lane.
+ *
+ * @return the service duration in ticks, so the caller can log it with the passenger's context
  */
-void lane_serve(lane_t* lane);
+tick_t lane_serve(lane_t* lane);
 
 /**
  * @brief Initialises lane synchronisation, queues and mean service durations.
