@@ -80,20 +80,40 @@ def train_cem(stage, seed, steps, curve, pop=24, elite=6, episodes=2):
                                          "steps_used": used}
 
 
+# Checkpoint every ~200k timesteps (25k callback calls: 1 env for DQN, 8 for PPO): long runs
+# on shared/remote machines must survive a session dying, and the launcher then resumes the
+# run from its latest checkpoint instead of starting over.
+CHECKPOINT_SAVE_FREQ = 25_000
+
+
+def _latest_checkpoint(out):
+    import glob
+    import re
+
+    best, best_steps = None, -1
+    for path in glob.glob(f"{out}/checkpoints/model_*_steps.zip"):
+        match = re.search(r"model_(\d+)_steps\.zip$", path)
+        if match and int(match.group(1)) > best_steps:
+            best, best_steps = path, int(match.group(1))
+    return best, best_steps
+
+
 def train_sb3(stage, method, seed, steps, curve, out):
+    import os
+
     import torch
     from gymnasium.wrappers import TransformReward
     from stable_baselines3 import DQN, PPO
-    from stable_baselines3.common.callbacks import BaseCallback
+    from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
     from stable_baselines3.common.env_util import make_vec_env
 
     torch.set_num_threads(1)
 
     class CurveCallback(BaseCallback):
-        def __init__(self):
+        def __init__(self, start_at=0):
             super().__init__()
             self.every = max(steps // CURVE_POINTS, 1)
-            self.next = 0
+            self.next = start_at
 
         def _on_step(self) -> bool:
             if self.num_timesteps >= self.next:
@@ -105,18 +125,43 @@ def train_sb3(stage, method, seed, steps, curve, out):
         return TransformReward(make_env(stage), lambda r: r * REWARD_SCALE)
 
     net = dict(net_arch=[64, 64])
+    checkpoint, checkpoint_steps = _latest_checkpoint(out)
     if method == "ppo":
         vec = make_vec_env(env_fn, n_envs=8, seed=seed)
         hp = dict(n_steps=1024, batch_size=256, n_epochs=10, learning_rate=3e-4, gamma=0.995,
                   gae_lambda=0.95, ent_coef=0.01, clip_range=0.2)
-        model = PPO("MlpPolicy", vec, seed=seed, device="cpu", policy_kwargs=net, verbose=0, **hp)
+        algo = PPO
     else:
         vec = make_vec_env(env_fn, n_envs=1, seed=seed)
         hp = dict(learning_rate=5e-4, buffer_size=200_000, learning_starts=20_000, batch_size=128,
                   gamma=0.995, train_freq=4, gradient_steps=1, target_update_interval=2000,
                   exploration_fraction=0.3, exploration_final_eps=0.02)
-        model = DQN("MlpPolicy", vec, seed=seed, device="cpu", policy_kwargs=net, verbose=0, **hp)
-    model.learn(total_timesteps=steps, callback=CurveCallback())
+        algo = DQN
+
+    callbacks = []
+    if checkpoint is not None and checkpoint_steps < steps:
+        model = algo.load(checkpoint, env=vec)
+        print(f"resuming from checkpoint at {model.num_timesteps} steps: {checkpoint}", flush=True)
+        remaining = steps - int(model.num_timesteps)
+        reset = False
+    elif checkpoint is not None:
+        model = algo.load(checkpoint, env=vec)
+        print(f"checkpoint already at budget ({checkpoint_steps} steps)", flush=True)
+        remaining = 0
+        reset = False
+    else:
+        model = algo("MlpPolicy", vec, seed=seed, device="cpu", policy_kwargs=net, verbose=0, **hp)
+        remaining = steps
+        reset = True
+
+    os.makedirs(f"{out}/checkpoints", exist_ok=True)
+    callbacks.append(CheckpointCallback(save_freq=CHECKPOINT_SAVE_FREQ,
+                                        save_path=f"{out}/checkpoints",
+                                        name_prefix="model", verbose=0))
+    callbacks.append(CurveCallback(start_at=int(model.num_timesteps)))
+    if remaining > 0:
+        model.learn(total_timesteps=remaining, callback=callbacks,
+                    reset_num_timesteps=reset)
     curve.add(model.num_timesteps, NetworkPolicy(stage, model))
     model.save(f"{out}/model.zip")
     hp["net_arch"] = [64, 64]
