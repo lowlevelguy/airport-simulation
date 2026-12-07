@@ -33,12 +33,14 @@ static bool runway_takeoff_grant_recorded;
  * @param last_grant: tick of the previous grant on this runway
  * @param grant_recorded: whether any grant has been recorded yet
  * @param separation: minimum grant-to-grant spacing in ticks
+ * @param mean_ms: occupancy draw mean in simulated milliseconds
  * @param cap_ms: occupancy draw cap in simulated milliseconds
  * @param event_type: grant event to record at grant time
  * @param next_lane: lane completions are forwarded to, or NULL at the end of the path
  */
 static void runway_serve(lane_t* lane, tick_t* last_grant, bool* grant_recorded,
-		tick_t separation, float cap_ms, event_log_type_e event_type, lane_t* next_lane) {
+		tick_t separation, float mean_ms, float cap_ms, event_log_type_e event_type,
+		lane_t* next_lane) {
 	flight_t* flight = NULL;
 
 	while (lane_take_flight(lane, &flight) == true) {
@@ -53,11 +55,16 @@ static void runway_serve(lane_t* lane, tick_t* last_grant, bool* grant_recorded,
 		*grant_recorded = true;
 
 		aircraft_write_event(event_type, flight);
-		const tick_t service = lane_serve_capped(lane, cap_ms);
+		aircraft_stage_report(flight,
+			(event_type == EVENT_LOG_LANDING) ? GUI_AIRCRAFT_LANDING : GUI_AIRCRAFT_TAKEOFF);
+		const tick_t service = lane_serve_capped(lane, mean_ms, cap_ms);
 		LOG_DEBUG("runway granted flight %u occupancy %u ticks (%d)",
 			(unsigned)flight->id, (unsigned)service, (int)event_type);
 		if (next_lane != NULL) {
+			aircraft_stage_report(flight, GUI_AIRCRAFT_TAXI_IN);
 			lane_forward_flight(next_lane, flight);
+		} else {
+			aircraft_stage_report(flight, GUI_AIRCRAFT_REMOVED);
 		}
 	}
 }
@@ -71,6 +78,7 @@ static void* runway_landing_server(void* params) {
 
 	runway_serve(lane, &runway_landing_last_grant, &runway_landing_grant_recorded,
 		STAGE_RUNWAY_LANDING_SEPARATION_TICKS,
+		STAGE_RUNWAY_LANDING_MEAN_SERVICE_SECONDS * 1000.0f,
 		STAGE_RUNWAY_LANDING_SERVICE_CAP_SECONDS * 1000.0f, EVENT_LOG_LANDING,
 		&taxi_in_stage.lanes[0]);
 	return NULL;
@@ -85,6 +93,7 @@ static void* runway_takeoff_server(void* params) {
 
 	runway_serve(lane, &runway_takeoff_last_grant, &runway_takeoff_grant_recorded,
 		STAGE_RUNWAY_TAKEOFF_SEPARATION_TICKS,
+		STAGE_RUNWAY_TAKEOFF_MEAN_SERVICE_SECONDS * 1000.0f,
 		STAGE_RUNWAY_TAKEOFF_SERVICE_CAP_SECONDS * 1000.0f, EVENT_LOG_TAKEOFF, NULL);
 	return NULL;
 }

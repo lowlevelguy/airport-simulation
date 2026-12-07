@@ -128,13 +128,25 @@ bool lane_take_flight(lane_t* lane, flight_t** flight);
 tick_t lane_serve(lane_t* lane);
 
 /**
- * @brief As lane_serve, but the drawn service time is capped at @p cap_ms instead of five times
- * the lane's mean. The aircraft stages use it because their caps are not a multiple of their
- * means (taxi and runway values in their own headers).
+ * @brief As lane_serve, but with an explicit @p mean_ms and cap instead of the lane's mean and
+ * five times it. The aircraft stages use it because their segments (pushback, taxi, runway
+ * occupancy) each have their own mean and cap, not a multiple of the lane's mean.
  *
  * @return the service duration in ticks
  */
-tick_t lane_serve_capped(lane_t* lane, float cap_ms);
+tick_t lane_serve_capped(lane_t* lane, float mean_ms, float cap_ms);
+
+/**
+ * @brief Reports an aircraft phase change to telemetry (wire only; the CSV row is written
+ * separately by the aircraft stage that changes phase).
+ *
+ * @param flight: flight whose aircraft changed phase
+ * @param aircraft_phase: a gui_aircraft_phase_e value
+ *
+ * @note Display-only: a telemetry failure is logged and otherwise ignored, never fatal to the
+ * simulation (contrast telemetry_require_ok for passenger observations).
+ */
+void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase);
 
 /**
  * @brief Initialises lane synchronisation, queues and mean service durations.

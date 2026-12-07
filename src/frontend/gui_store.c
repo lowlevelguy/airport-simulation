@@ -25,6 +25,7 @@ typedef struct {
 	uint8_t pax_old_location[GUI_MAX_PAX];	// location before it, STORE_NO_LOCATION if new
 	bool flight_seen[GUI_STORE_FLIGHTS];	// listed by the snapshot
 	bool flight_was_assigned[GUI_STORE_FLIGHTS];	// assigned before it
+	bool aircraft_seen[GUI_STORE_AIRCRAFT];	// listed by the snapshot
 } store_snapshot_t;
 
 
@@ -460,6 +461,7 @@ STATIC void store_pax_listed(gui_store_t* store, const gui_element_t* e) {
  * @param store: the store
  */
 STATIC void store_snapshot_begin(gui_store_t* store) {
+	store->aircraft_capable = false;
 	for (int32_t i = 0; i < GUI_LANES; i++) {
 		store->lanes[i].count = 0;
 	}
@@ -468,6 +470,9 @@ STATIC void store_snapshot_begin(gui_store_t* store) {
 		store_snap.flight_was_assigned[i] = (store->flights[i].used == true)
 			&& (store->flights[i].assigned == true);
 		store->flights[i].assigned = false;
+	}
+	for (int32_t i = 0; i < GUI_STORE_AIRCRAFT; i++) {
+		store_snap.aircraft_seen[i] = false;
 	}
 	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
 		gui_pax_t* p = &store->pax[i];
@@ -496,6 +501,11 @@ STATIC void store_snapshot_end(gui_store_t* store) {
 			store->flights[i].used = false;
 		}
 	}
+	for (int32_t i = 0; i < GUI_STORE_AIRCRAFT; i++) {
+		if (store_snap.aircraft_seen[i] == false) {
+			store->aircraft[i].used = false;
+		}
+	}
 	for (int32_t i = 0; i < GUI_MAX_PAX; i++) {
 		gui_pax_t* p = &store->pax[i];
 		if (store_snap.pax_seen[i] == false) {
@@ -510,6 +520,47 @@ STATIC void store_snapshot_end(gui_store_t* store) {
 		} else {
 			// same lane as before: `joined` still holds
 		}
+	}
+}
+
+/**
+ * @brief Applies AIRCRAFT_MOVED: sets the aircraft record's phase, creating it on first sight.
+ *
+ * @param store: the store
+ * @param e: the element
+ * @param snapshot: whether it comes from a snapshot (the record counts as listed)
+ */
+STATIC void store_aircraft_moved(gui_store_t* store, const gui_element_t* e, bool snapshot) {
+	if (e->aircraft_phase > (uint8_t)GUI_AIRCRAFT_REMOVED) {
+		store->ignored++;
+		return;
+	}
+
+	int32_t ai = -1;
+
+	for (int32_t i = 0; (ai < 0) && (i < GUI_STORE_AIRCRAFT); i++) {
+		if ((store->aircraft[i].used == true)
+				&& (store->aircraft[i].flight_id == e->flight_id)) {
+			ai = i;
+		}
+	}
+	for (int32_t i = 0; (ai < 0) && (i < GUI_STORE_AIRCRAFT); i++) {
+		if (store->aircraft[i].used == false) {
+			ai = i;
+		}
+	}
+	if (ai < 0) {
+		store->ignored++;
+		return;
+	}
+
+	store->aircraft[ai] = (gui_aircraft_t){
+		.used = true,
+		.flight_id = e->flight_id,
+		.phase = e->aircraft_phase,
+	};
+	if (snapshot == true) {
+		store_snap.aircraft_seen[ai] = true;
 	}
 }
 
@@ -537,6 +588,12 @@ STATIC void store_apply_element(gui_store_t* store, const gui_element_t* e, bool
 		} else {
 			store_pax_moved(store, e);
 		}
+		break;
+	case (uint8_t)GUI_ELEMENT_AIRCRAFT_MOVED:
+		store_aircraft_moved(store, e, snapshot);
+		break;
+	case (uint8_t)GUI_ELEMENT_CAPABILITY:
+		store->aircraft_capable = (e->capability_mask & GUI_CAPABILITY_AIRCRAFT) != 0u;
 		break;
 	default:
 		break;

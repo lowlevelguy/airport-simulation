@@ -31,10 +31,12 @@ static void* taxi_in_server(void* params) {
 	while (lane_take_flight(lane, &flight) == true) {
 		aircraft_write_event(EVENT_LOG_TAXI_IN, flight);
 		const tick_t service = lane_serve_capped(lane,
+			STAGE_TAXI_IN_MEAN_SERVICE_SECONDS * 1000.0f,
 			STAGE_TAXI_IN_SERVICE_CAP_SECONDS * 1000.0f);
 		LOG_DEBUG("taxi-in served flight %u in %u ticks, publishing on-block",
 			(unsigned)flight->id, (unsigned)service);
 		aircraft_publish_on_block(flight);
+		aircraft_stage_report(flight, GUI_AIRCRAFT_AT_STAND);
 	}
 
 	return NULL;
@@ -49,11 +51,18 @@ static void* taxi_out_server(void* params) {
 
 	flight_t* flight = NULL;
 	while (lane_take_flight(lane, &flight) == true) {
+		aircraft_stage_report(flight, GUI_AIRCRAFT_PUSHBACK);
+		(void)lane_serve_capped(lane,
+			STAGE_TAXI_PUSHBACK_MEAN_SERVICE_SECONDS * 1000.0f,
+			STAGE_TAXI_PUSHBACK_SERVICE_CAP_SECONDS * 1000.0f);
 		aircraft_write_event(EVENT_LOG_TAXI_OUT, flight);
+		aircraft_stage_report(flight, GUI_AIRCRAFT_TAXI_OUT);
 		const tick_t service = lane_serve_capped(lane,
+			STAGE_TAXI_OUT_MEAN_SERVICE_SECONDS * 1000.0f,
 			STAGE_TAXI_OUT_SERVICE_CAP_SECONDS * 1000.0f);
 		LOG_DEBUG("taxi-out served flight %u in %u ticks, forwarding to takeoff runway",
 			(unsigned)flight->id, (unsigned)service);
+		aircraft_stage_report(flight, GUI_AIRCRAFT_HOLD);
 		lane_forward_flight(&runway_takeoff_stage.lanes[0], flight);
 	}
 

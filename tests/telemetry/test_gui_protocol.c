@@ -57,6 +57,19 @@ void test_elements_encode_all_wire_fields(void) {
 	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){3u, 9u, 2u, 3u}), bytes, sizeof(bytes));
 	gui_element_encode(bytes, &moved);
 	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){2u, 0x14u, 6u, 7u}), bytes, sizeof(bytes));
+
+	const gui_element_t aircraft = {
+		.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = 129u,
+		.aircraft_phase = GUI_AIRCRAFT_TAXI_IN,
+	};
+	const gui_element_t capability = {
+		.type = GUI_ELEMENT_CAPABILITY, .capability_mask = GUI_CAPABILITY_AIRCRAFT,
+	};
+
+	gui_element_encode(bytes, &aircraft);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){4u, 129u, 2u, 0u}), bytes, sizeof(bytes));
+	gui_element_encode(bytes, &capability);
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){5u, 0u, 1u, 0u}), bytes, sizeof(bytes));
 }
 
 void test_header_rejects_truncated_elements(void) {

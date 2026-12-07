@@ -7,10 +7,14 @@
 #define STAGE_TAXI_LANE_COUNT						(1u)
 
 /* Mean and cap taxi durations in seconds: plan §4 (EUROCONTROL CODA 2019 taxi means, caps are
- * the truncations of the exponential draws). One server per direction, as drawn. */
+ * the truncations of the exponential draws). One server per direction, as drawn. Taxi-out is
+ * split at the stand: a pushback segment, then the taxi itself; the means sum to the §4
+ * taxi-out mean (2 min + 8 min = 10 min). */
 #define STAGE_TAXI_IN_MEAN_SERVICE_SECONDS		(372.0f)
 #define STAGE_TAXI_IN_SERVICE_CAP_SECONDS			(1200.0f)
-#define STAGE_TAXI_OUT_MEAN_SERVICE_SECONDS		(600.0f)
+#define STAGE_TAXI_PUSHBACK_MEAN_SERVICE_SECONDS	(120.0f)
+#define STAGE_TAXI_PUSHBACK_SERVICE_CAP_SECONDS	(600.0f)
+#define STAGE_TAXI_OUT_MEAN_SERVICE_SECONDS		(480.0f)
 #define STAGE_TAXI_OUT_SERVICE_CAP_SECONDS		(1800.0f)
 
 

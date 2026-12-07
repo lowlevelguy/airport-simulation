@@ -114,7 +114,8 @@ matrix back.
 | Landing runway occupancy | exponential, mean 55 s, cap 120 s | AIP standard landing ROT of 55 s (Soekarno–Hatta); measured means 52.4 s (Singapore 02L, medium/heavy) and 51.8 s in the same literature. ICAO's reduced-spacing criterion is a proven average ≤ 50 s. |
 | Takeoff runway occupancy | exponential, mean 90 s, cap 180 s | AIP standard takeoff ROT of 90 s (same source); measured average 95.4 s there. Covers line-up plus roll, entry to wheels-off leaving the runway. |
 | Taxi-in duration | exponential, mean 6.2 min, cap 20 min | EUROCONTROL CODA, ECAC all airports 2019: taxi-in mean 6.2 min (large airports 7.1 min). Landing time to in-block, i.e. pure taxi after leaving the runway — matches this stage's place in the chain. |
-| Taxi-out duration | exponential, mean 10 min, cap 30 min | EUROCONTROL CODA 2019 total taxi-out mean 13.4 min includes runway queueing (mean additional taxi-out ≈ 4.2 min at the top-30 airports). The runway queue is modelled separately here, so the taxi service itself uses the unimpeded part, ≈ 9–10 min. CODA's taxi-out is AOBT (off-block) to wheels-off — exactly this stage plus the runway queue here (D3). |
+| Taxi-out duration | exponential, mean 8 min, cap 30 min | EUROCONTROL CODA 2019 total taxi-out mean 13.4 min includes runway queueing (mean additional taxi-out ≈ 4.2 min at the top-30 airports). The runway queue is modelled separately here, so the taxi service itself uses the unimpeded part, ≈ 9–10 min. CODA's taxi-out is AOBT (off-block) to wheels-off — exactly this stage plus the runway queue here (D3). |
+| Pushback duration | exponential, mean 2 min, cap 10 min | The first segment of taxi-out, from T at the stand (added when the wire protocol was designed, §10): pushback plus vacating the stand, after which the taxi segment above runs. 2 + 8 min keeps the taxi-out total at the CODA-derived 10 min. |
 | Arrival schedule defaults | 8 flights per 6 h horizon, passenger count uniform in [30, 60], gate groups rotated 0–3 | Mirror of the departure defaults (SDD-11/12) so both paths stress the airport comparably; scheduled spacing at least the landing separation (SRS-AC-02). |
 | Stage capacities | 8 aircraft (`SIMULATION_MAX_FLIGHTS`) | Static FIFOs, as everywhere (SDD-15). |
 
@@ -299,11 +300,9 @@ the arrival-passenger track exists (its stub pushes against AC-SAD-06's header).
 - **D1 — Pairing: resolved, rejected.** Arrival and departure legs are independent (SRS-AC-01),
   as drawn. Recorded here because an earlier revision proposed pairing and review reversed it;
   no turnaround, gate-occupancy or dwell modelling follows from it.
-- **D2 — GUI aircraft state: resolved, defer.** Confirmed on review: CSV only this iteration
-  (AC-SAD-08). The diagram's "notifies on change" arrows can later carry aircraft elements
-  without changing module boundaries, but the wire protocol and frontend are the GUI work
-  already merged into the base; adding element types is that work's coordination, not this
-  track's.
+- **D2 — GUI aircraft state: resolved, defer — then superseded by §10.** The deferral held for
+  the implementation steps; the tier-1 wire protocol was then designed and implemented (§10)
+  once the backend states and the frontend's drawn phases were mapped onto each other.
 - **D3 — Meaning of T: resolved, T is the scheduled off-block tick.** For departure flights
   `departure_time` is the registered (scheduled) departure time, which in aviation usage is the
   scheduled off-block time — "the date and time when a flight is scheduled to depart from the
@@ -358,3 +357,52 @@ The interface this track publishes, frozen at step 1 and unchanged since:
   consumer thread should still drain concurrently to keep the 8-deep FIFO from filling.
 - **CSV:** arrival rows are `landing`, `taxi_in`, `on_block` under the arrival identifier;
   departure aircraft rows are `taxi_out`, `takeoff` under the departure identifier.
+- **Wire:** aircraft phases are also reported to the GUI since §10 below; the arrival-
+  passenger consumer is unaffected (it pops the internal FIFO, not the wire).
+
+## 10. Aircraft wire protocol (tier 1: phases, no timings)
+
+Designed against two constraints at once: every wire phase is a real backend state, and every
+phase is something the frontend actually draws (frontend-plan §5.3 rule 12, §6.3; airfield
+mock-up). One new element type reuses the existing update/snapshot machinery end to end:
+
+- `GUI_ELEMENT_AIRCRAFT_MOVED` (4), encoded `[4, flight_id, phase, 0]`, phase from
+  `gui_aircraft_phase_e` in `gui_protocol.h`.
+- `GUI_ELEMENT_CAPABILITY` (5), encoded `[5, 0, mask_lo, mask_hi]`, first element of every
+  snapshot, bit 0 = `GUI_CAPABILITY_AIRCRAFT`. Its absence (older back end, or the synthetic
+  feed) leaves the frontend's scenery/disabled behaviour untouched. Snapshot capacity grows
+  248 → 261 elements (capability + aircraft per flight/arrival), and telemetry's packet
+  buffer is sized by the snapshot macro, not the update batch.
+- Telemetry remembers the current phase per live departure flight slot and per arrival id
+  (8-entry table), so snapshots reconstruct aircraft state exactly like passenger state.
+  Departure flights start at `AT_STAND` (queued by `telemetry_flight_created`); emission is
+  display-only — failures are logged and ignored, never fatal (AC-SAD-08's rule, extended to
+  the wire). The frontend store keeps a separate aircraft record per flight id (16 records),
+  snapshots drop unlisted ones, and `REMOVED` records stay until then.
+
+Mapping (backend state → phase → drawn):
+
+| Backend state | Phase | Frontend draws |
+| --- | --- | --- |
+| Arrival feeder waiting (scheduled) | — (not reported) | — |
+| Arrival in landing-runway FIFO | `APPROACH` | Approach strip, queued for the runway |
+| Landing occupancy | `LANDING` | On the runway; `RWY BUSY` |
+| Taxi-in FIFO + service | `TAXI_IN` | Taxilane/connector |
+| On-block dwell; departure gate dwell | `AT_STAND` | At the stand |
+| Pushback segment of taxi-out | `PUSHBACK` | Stand state word `PUSH` |
+| Taxi segment of taxi-out | `TAXI_OUT` | Taxilane |
+| Takeoff-runway FIFO queue | `HOLD` | Hold strip |
+| Takeoff occupancy | `TAKEOFF` | On the runway; `RWY BUSY` |
+| Takeoff occupancy ends | `REMOVED` | Record gone (flight record stays until a snapshot omits it) |
+
+Pushback became a real backend segment for this mapping: at T the taxi-out server draws a
+pushback duration (§4), waits it, then draws the taxi duration — the CSV `taxi_out` row is
+now written at the taxi segment start, not at pushback start. Tier 1 carries no planned
+durations, so the frontend uses its designed stepped mode: durations are drawn inside the
+servers after phase entry, and a 4-byte element cannot also carry flight id + phase + a
+16-bit duration honestly. Interpolated timing (`AIRCRAFT_TIMING`) is a later backend
+restructure (draw-before-wait in the servers), not a wire tweak. Known artefact of the
+independent-paths model: an arrival aircraft stays `AT_STAND` for the rest of the run (there
+is no departure leg for it to leave on), so stands can show an arrival and a departure
+aircraft at once in the data; the airfield view, when built, will have to reckon with that
+or the integration step will.

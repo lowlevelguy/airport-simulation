@@ -126,12 +126,22 @@ void lane_forward_flight(lane_t* lane, flight_t* flight) {
 	}
 }
 
-tick_t lane_serve(lane_t* lane) {
-	return lane_serve_capped(lane, 5.0f * lane->mean_serving_time);
+void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase) {
+	assert(flight != NULL);
+
+	if (telemetry_aircraft_moved(flight, aircraft_phase) != TELEMETRY_STATUS_OK) {
+		LOG_ERROR("aircraft phase %u for flight %u not reported",
+			(unsigned)aircraft_phase, (unsigned)flight->id);
+	}
 }
 
-tick_t lane_serve_capped(lane_t* lane, float cap_ms) {
-	float service_ms = random_exp(lane->mean_serving_time, cap_ms);
+tick_t lane_serve(lane_t* lane) {
+	return lane_serve_capped(lane, lane->mean_serving_time,
+		5.0f * lane->mean_serving_time);
+}
+
+tick_t lane_serve_capped(lane_t* lane, float mean_ms, float cap_ms) {
+	float service_ms = random_exp(mean_ms, cap_ms);
 	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
 	if (duration == 0u) {
 		duration = 1u;

@@ -6,6 +6,7 @@
 #include "clock.h"
 #include "flight.h"
 #include "flight_generator.h"
+#include "gui_protocol.h"
 #include "flight_runtime.h"
 #include "log.h"
 #include "stages/check_in.h"
@@ -85,6 +86,7 @@ STATIC void* simulation_arrival_feeder(void* params) {
 			simulation_arrival_feeder_result = SIMULATION_STATUS_CLOCK_ERROR;
 			return NULL;
 		}
+		aircraft_stage_report(&simulation_arrivals[i], GUI_AIRCRAFT_APPROACH);
 		lane_forward_flight(&runway_landing_stage.lanes[0], &simulation_arrivals[i]);
 	}
 

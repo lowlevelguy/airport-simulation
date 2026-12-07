@@ -27,7 +27,10 @@
 #define GUI_STAGE_BOARDING_LANES	(4u)
 #define GUI_FLIGHT_CAPACITY		(4u)
 #define GUI_PASSENGER_CAPACITY		(240u)
-#define GUI_MAX_SNAPSHOT_ELEMENTS	(248u)
+/* Snapshot size: one capability element, created+assigned+aircraft per live flight, one
+ * aircraft element per arriving flight of a run (8), and one moved element per passenger. */
+#define GUI_MAX_SNAPSHOT_ELEMENTS \
+	(GUI_PASSENGER_CAPACITY + (3u * GUI_FLIGHT_CAPACITY) + 8u + 1u)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -50,7 +53,31 @@ typedef enum {
 	GUI_ELEMENT_PASSENGER_CREATED = 1,
 	GUI_ELEMENT_PASSENGER_MOVED = 2,
 	GUI_ELEMENT_FLIGHT_ASSIGNED = 3,
+	GUI_ELEMENT_AIRCRAFT_MOVED = 4,
+	GUI_ELEMENT_CAPABILITY = 5,
 } gui_element_type_e;
+
+/* Capability bits carried by GUI_ELEMENT_CAPABILITY (snapshot only; absent means none set). */
+#define GUI_CAPABILITY_AIRCRAFT	(1u << 0)
+
+/**
+ * Aircraft phase, carried by GUI_ELEMENT_AIRCRAFT_MOVED. Each value is a real back-end state
+ * or queue: see the iteration-2 aircraft plan, section 10, for the mapping to the states the
+ * front end draws. GUI_AIRCRAFT_PHASE_NONE is the front end's "no aircraft reported yet".
+ */
+typedef enum {
+	GUI_AIRCRAFT_APPROACH = 0,
+	GUI_AIRCRAFT_LANDING = 1,
+	GUI_AIRCRAFT_TAXI_IN = 2,
+	GUI_AIRCRAFT_AT_STAND = 3,
+	GUI_AIRCRAFT_PUSHBACK = 4,
+	GUI_AIRCRAFT_TAXI_OUT = 5,
+	GUI_AIRCRAFT_HOLD = 6,
+	GUI_AIRCRAFT_TAKEOFF = 7,
+	GUI_AIRCRAFT_REMOVED = 8,
+} gui_aircraft_phase_e;
+
+#define GUI_AIRCRAFT_PHASE_NONE	(0xFFu)
 
 typedef enum {
 	GUI_STAGE_CHECK_IN = 0,
@@ -76,6 +103,8 @@ typedef struct {
 	uint8_t gate;
 	uint16_t passenger_id;
 	tick_t departure_tick;
+	uint8_t aircraft_phase;
+	uint16_t capability_mask;
 } gui_element_t;
 
 typedef struct {

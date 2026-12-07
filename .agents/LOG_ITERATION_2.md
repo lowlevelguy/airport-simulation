@@ -4,6 +4,22 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft wire protocol tier 1 (phases, capability, pushback split)
+
+D2's deferral is superseded: aircraft phases now go on the wire (`docs/iteration-2/aircraft.md`
+§10 has the backend-state → phase → frontend mapping). One new element
+`GUI_ELEMENT_AIRCRAFT_MOVED` plus a snapshot-first `GUI_ELEMENT_CAPABILITY` bit; telemetry
+remembers phases (flight slots + an 8-entry arrival table) so snapshots reconstruct them, and
+the snapshot cap/packet buffer grew 248 → 261 elements. Taxi-out gained a real pushback
+segment (mean 2 min; taxi segment renormalised to 8 min so the total stays at the sourced
+10 min mean), which also made `lane_serve_capped` take an explicit mean. The frontend store
+keeps separate aircraft records (16) and the capability flag; no rendering yet, and no planned
+durations — stepped mode is the frontend's designed fallback, since durations are drawn after
+phase entry and a 4-byte element cannot carry id + phase + duration honestly. Verification:
+34/34 debug, affected telemetry/protocol/store/simulation/aircraft tests clean on asan, tsan,
+valgrind and helgrind, and the 8000× app run still exits 0 with 8/8/8/8/8 aircraft CSV events
+and no log errors.
+
 ## 2026-12-07 — aircraft track step 6: app run and full preset verification
 
 Fast-clock (8000×) app run exits 0; the CSV carries all five aircraft event types at the
