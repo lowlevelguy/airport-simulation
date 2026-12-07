@@ -203,12 +203,14 @@ add_cmock_test(
 	NAME test_arrival_simulation
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
 		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
@@ -227,12 +229,14 @@ add_cmock_test(
 	NAME test_arrival_failure_cleanup
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_failure_cleanup.c
+		${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
 		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
 		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/log.c
 		${CMAKE_SOURCE_DIR}/src/backend/clock.c
 		${CMAKE_SOURCE_DIR}/src/backend/queue.c
 		${CMAKE_SOURCE_DIR}/src/backend/random.c
@@ -422,6 +426,11 @@ set(TELEMETRY_SOURCES
 
 set(STAGE_SOURCES
 	${CMAKE_SOURCE_DIR}/src/backend/aircraft.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+	${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/stage.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/check_in.c
 	${CMAKE_SOURCE_DIR}/src/backend/stages/passport.c

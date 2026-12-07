@@ -40,7 +40,7 @@ if (SIM_VALGRIND)
 	message(STATUS "Valgrind: ${SIM_VALGRIND_TOOL}")
 endif ()
 
-set(SIM_TEST_TIMEOUT 60 CACHE STRING "Per-test timeout in seconds")
+set(SIM_TEST_TIMEOUT 30 CACHE STRING "Per-test timeout in seconds" FORCE)
 # Extra environment for every test, e.g. "LD_PRELOAD=" to neutralise a
 # session-wide LD_PRELOAD that would otherwise load before the sanitizer runtime.
 set(SIM_TEST_ENV "" CACHE STRING "Extra environment for test invocations")

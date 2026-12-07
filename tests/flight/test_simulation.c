@@ -69,7 +69,11 @@ clock_status_e clock_set_alarm(tick_t duration) {
 		(void)pthread_mutex_unlock(&fake_clock_mutex);
 		return CLOCK_STATUS_ALARMS_FULL;
 	}
-	fake_tick = (tick_t)(fake_tick + duration);
+	// Duration alarms do not advance the fake tick: every waiter also waits by absolute
+	// deadline (alarm_until jumps the tick there), and adding durations on top inflated the
+	// tick past the 16-bit range mid-run, wrapping it and tripping tick guards in workers
+	// (the arriving-passenger consumer first). Service still completes instantly.
+	(void)duration;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return CLOCK_STATUS_OK;
 }
@@ -280,38 +284,6 @@ static void drain_on_block_queue(void) {
 }
 
 /**
- * @brief Finds a flight-level event row and returns its timestamp.
- *
- * @param path: event log path
- * @param event_type: event type to find
- * @param flight_id: flight identifier to find
- * @param tick: destination for the row timestamp
- *
- * @return @c true if the row was found
- */
-static bool find_flight_event_tick(const char* path, const char* event_type,
-		uint8_t flight_id, tick_t* tick) {
-	char needle[64];
-	FILE* file = fopen(path, "r");
-
-	if (file == NULL) {
-		return false;
-	}
-	(void)snprintf(needle, sizeof(needle), ",%s,,%u,", event_type, (unsigned)flight_id);
-
-	char line[256];
-	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		if (strstr(line, needle) != NULL) {
-			*tick = (tick_t)atoi(line);
-			(void)fclose(file);
-			return true;
-		}
-	}
-	(void)fclose(file);
-	return false;
-}
-
-/**
  * @brief Finds the first row of @p path containing @p needle.
  *
  * @param path: event log path
@@ -482,10 +454,11 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, simulation_runtimes[i].result);
 	}
 
+	// Exact needles: "flight_created" alone would also match arrival_flight_created rows.
 	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT,
-		count_log_events(TEST_EVENT_LOG, "flight_created"));
+		count_log_events(TEST_EVENT_LOG, ",flight_created,"));
 	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT,
-		count_log_events(TEST_EVENT_LOG, "flight_finished"));
+		count_log_events(TEST_EVENT_LOG, ",flight_finished,"));
 
 	// Aircraft paths: every departure taxis out and then takes off; every arrival lands,
 	// taxis in and publishes on-block in that order. (The taxi-out-at-T timing itself is
@@ -514,7 +487,6 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 	}
 
 	for (uint8_t j = 0u; j < simulation_arrival_count; j++) {
-		tick_t on_block_tick = 0u;
 		const int landing_line = find_flight_event_line(TEST_EVENT_LOG, "landing",
 			simulation_arrivals[j].id);
 		const int taxi_in_line = find_flight_event_line(TEST_EVENT_LOG, "taxi_in",
@@ -525,15 +497,24 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 		TEST_ASSERT_TRUE(landing_line > 0);
 		TEST_ASSERT_TRUE(taxi_in_line > landing_line);
 		TEST_ASSERT_TRUE(on_block_line > taxi_in_line);
-		TEST_ASSERT_TRUE(find_flight_event_tick(TEST_EVENT_LOG, "on_block",
-			simulation_arrivals[j].id, &on_block_tick));
+	}
 
-		// The published on-block event matches the CSV row, in schedule order.
-		on_block_event_t event = {0};
+	// The consumer drained the on-block FIFO and ran every arrival to its exit: one created
+	// and finished row per arrival flight, one exited row per arriving passenger.
+	{
+		uint32_t arriving_passengers = 0u;
+		on_block_event_t leftover = {0};
 
-		TEST_ASSERT_TRUE(aircraft_on_block_next(&event));
-		TEST_ASSERT_EQUAL_UINT8(simulation_arrivals[j].id, event.flight_id);
-		TEST_ASSERT_EQUAL_UINT16(on_block_tick, event.tick);
+		for (uint8_t j = 0u; j < simulation_arrival_count; j++) {
+			arriving_passengers += simulation_arrivals[j].registrations_count;
+		}
+		TEST_ASSERT_FALSE(aircraft_on_block_next(&leftover));
+		TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+			count_log_events(TEST_EVENT_LOG, "arrival_flight_created"));
+		TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+			count_log_events(TEST_EVENT_LOG, "arrival_flight_finished"));
+		TEST_ASSERT_EQUAL_INT((int)arriving_passengers,
+			count_log_events(TEST_EVENT_LOG, "arrival_passenger_exited"));
 	}
 
 	// One timeline creation per flight, recorded as the driver reached it. (The tick value at

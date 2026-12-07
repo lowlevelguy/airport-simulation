@@ -1,5 +1,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <pthread.h>
 
@@ -52,8 +54,20 @@ static void* clock_thread(void* params) {
 
 
 	while (true) {
-		(void)atomic_fetch_add_explicit(&tick_count, 1u, memory_order_relaxed);
-	
+		const tick_t now = (tick_t)(atomic_fetch_add_explicit(&tick_count, 1u,
+			memory_order_relaxed) + 1u);
+
+		if (now == (tick_t)UINT16_MAX) {
+			/* Overflow safety: the next increment would wrap the 16-bit tick to 0 and
+			 * silently corrupt every deadline comparison in the system. Shut the process
+			 * down loudly instead (the run must fit the tick window, SAD-06). Buffered
+			 * event-log rows are flushed by exit(); in-memory arrival records are lost,
+			 * which is acceptable for a run that has already overrun its window. */
+			(void)fprintf(stderr,
+				"simulation tick limit reached (UINT16_MAX): shutting down before wrap\n");
+			exit(1);
+		}
+
 		for (int i = 0; i < ALARM_COUNT; i++) {
 			pthread_mutex_lock(&alarms[i].mutex);
 

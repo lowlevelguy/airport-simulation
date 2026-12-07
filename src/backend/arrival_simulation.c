@@ -2,9 +2,12 @@
 #include <stddef.h>
 #include <pthread.h>
 
+#include "aircraft.h"
+#include "arrival_random.h"
 #include "arrival_simulation.h"
 #include "clock.h"
 #include "event_log.h"
+#include "random.h"
 
 typedef struct {
 	arrival_flight_t* flight;
@@ -31,6 +34,17 @@ static arrival_release_entry_t release_order[ARRIVAL_SIMULATION_MAX_FLIGHTS
 	* ARRIVAL_MAX_PASSENGERS_PER_FLIGHT];
 static uint16_t release_order_count;
 static arrival_dispatch_t dispatcher;
+
+/* Integrated consumer state (exclusive with the standalone run above). */
+static const flight_t* consumer_arrivals;
+static uint8_t consumer_expected;
+static uint8_t consumer_flights_created;
+static uint16_t consumer_total_passengers;
+static uint16_t consumer_exited_passengers;
+static arrival_dispatch_t consumer_dispatch;
+static pthread_t consumer_thread;
+static bool consumer_started;
+static arrival_simulation_status_e consumer_result;
 
 static bool wait_until(tick_t target) {
 	while (clock_get_tick_count() < target) {
@@ -235,4 +249,301 @@ arrival_simulation_status_e arrival_simulation_run(const arrival_simulation_conf
 				runtime->flight->id, NULL, 0u);
 	}
 	return ok ? ARRIVAL_SIMULATION_OK : ARRIVAL_SIMULATION_THREAD_ERROR;
+}
+
+
+/* Integrated consumer: arriving passengers driven by aircraft on-block events --------------*/
+static _Atomic bool consumer_abort_requested;
+
+static arrival_runtime_t* consumer_runtime_of(const arrival_flight_t* flight) {
+	for (uint8_t i = 0u; i < consumer_flights_created; i++) {
+		if (runtimes[i].flight == flight) {
+			return &runtimes[i];
+		}
+	}
+	return NULL;
+}
+
+static bool consumer_insert_release(arrival_passenger_t* passenger) {
+	if (release_order_count >= ARRIVAL_SIMULATION_MAX_FLIGHTS
+			* ARRIVAL_MAX_PASSENGERS_PER_FLIGHT) {
+		return false;
+	}
+	uint16_t i = release_order_count;
+
+	while ((i > 0u) && ((release_order[i - 1u].passenger->release_tick
+			> passenger->release_tick)
+			|| ((release_order[i - 1u].passenger->release_tick == passenger->release_tick)
+				&& (release_order[i - 1u].passenger->id > passenger->id)))) {
+		release_order[i] = release_order[i - 1u];
+		i--;
+	}
+	release_order[i] = (arrival_release_entry_t){.passenger = passenger};
+	release_order_count++;
+	return true;
+}
+
+static bool consumer_init_flight(const on_block_event_t* event) {
+	uint8_t passenger_count = 0u;
+	tick_t scheduled_touchdown = 0u;
+
+	for (uint8_t i = 0u; i < consumer_expected; i++) {
+		if (consumer_arrivals[i].id == event->flight_id) {
+			passenger_count = consumer_arrivals[i].registrations_count;
+			scheduled_touchdown = consumer_arrivals[i].departure_time;
+		}
+	}
+	if ((passenger_count == 0u) || (consumer_flights_created >= consumer_expected)) {
+		return false;
+	}
+
+	random_stream_t category_stream;
+	random_stream_init(&category_stream, arrival_random_seed(1u,
+		ARRIVAL_RANDOM_DOMAIN_CATEGORY, event->flight_id, 0u));
+	/* Anchor the passenger timeline to the scheduled landing tick, not the publish tick:
+	 * releases and bags are planned from the schedule (as in the standalone mode), while
+	 * creation still waits for the actual on-block event. The publish tick can be far ahead
+	 * of the schedule under a substituted clock, which must not overflow these guards. */
+	const tick_t bags_ready = (tick_t)((uint64_t)scheduled_touchdown
+		+ (uint64_t)SIMULATION_MS_TO_TICKS(
+			ARRIVAL_DEFAULT_BAGS_DELAY_MINUTES * 60u * 1000u));
+	if (bags_ready < scheduled_touchdown) {
+		return false;
+	}
+
+	arrival_runtime_t* runtime = &runtimes[consumer_flights_created];
+	arrival_flight_t* flight = &flights[consumer_flights_created];
+
+	*flight = (arrival_flight_t){
+		.id = event->flight_id,
+		.passenger_count = passenger_count,
+		.category = (random_stream_uniform_uint(&category_stream, 100u)
+			< ARRIVAL_DEFAULT_INTERNATIONAL_PERCENT)
+			? ARRIVAL_FLIGHT_INTERNATIONAL : ARRIVAL_FLIGHT_DOMESTIC,
+		.touchdown_tick = scheduled_touchdown,
+		.bags_ready_tick = bags_ready,
+	};
+	runtime->flight = flight;
+	runtime->flight_event_logged = false;
+	runtime->flight_finish_logged = false;
+
+	arrival_passenger_generator_config_t pg;
+	arrival_passenger_generator_config_default(&pg, 1u);
+	pg.flight = flight;
+	pg.passengers = runtime->passengers;
+	if (arrival_passenger_generator_init(&pg) != ARRIVAL_PASSENGER_GENERATOR_STATUS_OK) {
+		return false;
+	}
+
+	event_write(EVENT_LOG_ARRIVAL_FLIGHT_CREATED, flight->touchdown_tick, flight->id, NULL, 0u);
+	runtime->flight_event_logged = true;
+	for (uint8_t p = 0u; p < flight->passenger_count; p++) {
+		event_write(EVENT_LOG_ARRIVAL_PASSENGER_CREATED, flight->touchdown_tick, flight->id,
+			&runtime->passengers[p], 0u);
+		runtime->passengers[p].created_event_logged = true;
+		if (consumer_insert_release(&runtime->passengers[p]) == false) {
+			return false;
+		}
+	}
+	consumer_total_passengers = (uint16_t)(consumer_total_passengers + passenger_count);
+	consumer_flights_created++;
+	return true;
+}
+
+static void* arrival_consumer_worker(void* context) {
+	(void)context;
+	arrival_dispatch_t* run = &consumer_dispatch;
+	bool ok = true;
+	arrival_simulation_status_e result = ARRIVAL_SIMULATION_OK;
+
+	while ((ok == true)
+			&& !((consumer_flights_created == consumer_expected)
+				&& (consumer_exited_passengers == consumer_total_passengers))) {
+		if (atomic_load_explicit(&consumer_abort_requested, memory_order_acquire) == true) {
+			ok = false;
+			result = ARRIVAL_SIMULATION_THREAD_ERROR;
+			break;
+		}
+
+		on_block_event_t event = {0};
+		while (aircraft_on_block_next(&event) == true) {
+			if (consumer_init_flight(&event) == false) {
+				ok = false;
+				result = ARRIVAL_SIMULATION_THREAD_ERROR;
+				break;
+			}
+		}
+		if (ok == false) {
+			break;
+		}
+
+		const tick_t now = clock_get_tick_count();
+		/* State-driven, not index-driven: passengers are inserted into the sorted release
+		 * array as flights land, possibly behind entries already processed, so an index
+		 * pointer would skip them. CREATED is the unprocessed marker. */
+		for (uint16_t i = 0u; i < release_order_count; i++) {
+			arrival_passenger_t* passenger = release_order[i].passenger;
+
+			if (passenger->state != ARRIVAL_PASSENGER_CREATED) {
+				continue;
+			}
+			if (passenger->release_tick > now) {
+				break;
+			}
+			passenger->state = ARRIVAL_PASSENGER_RELEASED;
+			event_write(EVENT_LOG_ARRIVAL_PASSENGER_RELEASED, passenger->release_tick,
+				passenger->flight->id, passenger, 0u);
+			if (passenger->flight->category == ARRIVAL_FLIGHT_INTERNATIONAL) {
+				uint8_t lane = 0u;
+
+				if (arrival_passport_submit_at(&shared_passport, passenger,
+						passenger->release_tick, &lane) == false) {
+					ok = false;
+					result = ARRIVAL_SIMULATION_THREAD_ERROR;
+					break;
+				}
+			}
+		}
+		if (ok == false) {
+			break;
+		}
+
+		for (uint16_t i = 0u; i < release_order_count; i++) {
+			arrival_passenger_t* passenger = release_order[i].passenger;
+			bool due = false;
+			tick_t exit_tick = passenger->flight->bags_ready_tick;
+
+			if (passenger->state == ARRIVAL_PASSENGER_EXITED) {
+				continue;
+			}
+			if (passenger->flight->category == ARRIVAL_FLIGHT_INTERNATIONAL) {
+				if ((passenger->state == ARRIVAL_PASSENGER_QUEUED)
+						|| (passenger->state == ARRIVAL_PASSENGER_SERVING)
+						|| (passenger->state == ARRIVAL_PASSENGER_PASSPORT_DONE)) {
+					exit_tick = (passenger->passport_exit_tick
+							> passenger->flight->bags_ready_tick)
+						? passenger->passport_exit_tick
+						: passenger->flight->bags_ready_tick;
+					due = (now >= exit_tick);
+				}
+			} else {
+				due = (now >= exit_tick);
+			}
+			if (due == false) {
+				continue;
+			}
+			if ((passenger->flight->category == ARRIVAL_FLIGHT_INTERNATIONAL)
+					&& (arrival_passport_wait_complete(&shared_passport, passenger)
+						== false)) {
+				ok = false;
+				result = ARRIVAL_SIMULATION_THREAD_ERROR;
+				break;
+			}
+
+			passenger->terminal_exit_tick = exit_tick;
+			passenger->state = ARRIVAL_PASSENGER_EXITED;
+			event_write(EVENT_LOG_ARRIVAL_PASSENGER_EXITED, exit_tick,
+				passenger->flight->id, passenger, 0u);
+			consumer_exited_passengers++;
+
+			arrival_runtime_t* runtime = consumer_runtime_of(passenger->flight);
+			bool flight_done = (runtime != NULL);
+
+			for (uint8_t p = 0u; (runtime != NULL) && (p < passenger->flight->passenger_count);
+					p++) {
+				if (runtime->passengers[p].state != ARRIVAL_PASSENGER_EXITED) {
+					flight_done = false;
+				}
+			}
+			if ((flight_done == true) && (runtime->flight_finish_logged == false)) {
+				tick_t flight_exit = passenger->flight->touchdown_tick;
+
+				for (uint8_t p = 0u; p < passenger->flight->passenger_count; p++) {
+					if (runtime->passengers[p].terminal_exit_tick > flight_exit) {
+						flight_exit = runtime->passengers[p].terminal_exit_tick;
+					}
+				}
+				event_write(EVENT_LOG_ARRIVAL_FLIGHT_FINISHED, flight_exit,
+					passenger->flight->id, NULL, 0u);
+				runtime->flight_finish_logged = true;
+			}
+		}
+		if (ok == false) {
+			break;
+		}
+		if ((consumer_flights_created == consumer_expected)
+				&& (consumer_exited_passengers == consumer_total_passengers)) {
+			break;
+		}
+		/* Poll on an absolute deadline one tick out (not a duration alarm): due times here
+		 * are tick values, and a duration alarm need not advance a substituted clock. */
+		const tick_t wake = (now < (tick_t)UINT16_MAX) ? (tick_t)(now + 1u) : now;
+
+		if (clock_set_alarm_until(wake) != CLOCK_STATUS_OK) {
+			ok = false;
+			result = ARRIVAL_SIMULATION_CLOCK_ERROR;
+		}
+	}
+
+	run->ok = ok && (atomic_load_explicit(&shared_passport.worker_error,
+		memory_order_acquire) == false);
+	if ((run->ok == false) && (result == ARRIVAL_SIMULATION_OK)) {
+		result = ARRIVAL_SIMULATION_THREAD_ERROR;
+	}
+	consumer_result = result;
+	return NULL;
+}
+
+arrival_simulation_status_e arrival_simulation_consumer_start(const flight_t* arrivals,
+		uint8_t expected_flights) {
+	if ((arrivals == NULL) || (expected_flights == 0u)
+			|| (expected_flights > ARRIVAL_SIMULATION_MAX_FLIGHTS)) {
+		return ARRIVAL_SIMULATION_INVALID;
+	}
+
+	consumer_arrivals = arrivals;
+	consumer_expected = expected_flights;
+	consumer_flights_created = 0u;
+	consumer_total_passengers = 0u;
+	consumer_exited_passengers = 0u;
+	release_order_count = 0u;
+	consumer_result = ARRIVAL_SIMULATION_OK;
+	atomic_store_explicit(&consumer_abort_requested, false, memory_order_release);
+
+	arrival_simulation_config_t config;
+	arrival_simulation_config_default(&config);
+	if (arrival_passport_init(&shared_passport, &config.passport) == false) {
+		return ARRIVAL_SIMULATION_THREAD_ERROR;
+	}
+	if (arrival_passport_start(&shared_passport) == false) {
+		arrival_passport_deinit(&shared_passport);
+		return ARRIVAL_SIMULATION_THREAD_ERROR;
+	}
+
+	consumer_dispatch = (arrival_dispatch_t){
+		.passport = &shared_passport, .flight_count = expected_flights, .ok = false,
+	};
+	if (pthread_create(&consumer_thread, NULL, arrival_consumer_worker,
+			&consumer_dispatch) != 0) {
+		arrival_passport_stop(&shared_passport);
+		arrival_passport_deinit(&shared_passport);
+		return ARRIVAL_SIMULATION_THREAD_ERROR;
+	}
+	consumer_started = true;
+	return ARRIVAL_SIMULATION_OK;
+}
+
+arrival_simulation_status_e arrival_simulation_consumer_join(void) {
+	if (consumer_started == false) {
+		return ARRIVAL_SIMULATION_OK;
+	}
+	(void)pthread_join(consumer_thread, NULL);
+	consumer_started = false;
+	arrival_passport_stop(&shared_passport);
+	arrival_passport_deinit(&shared_passport);
+	return consumer_result;
+}
+
+void arrival_simulation_consumer_abort(void) {
+	atomic_store_explicit(&consumer_abort_requested, true, memory_order_release);
 }

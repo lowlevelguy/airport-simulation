@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arrival_simulation.h"
 #include "clock.h"
 #include "flight.h"
 #include "flight_generator.h"
@@ -45,6 +46,7 @@ STATIC pthread_t simulation_arrival_feeder_thread;
 STATIC pthread_t simulation_departure_feeder_thread;
 STATIC bool simulation_arrival_feeder_started;
 STATIC bool simulation_departure_feeder_started;
+STATIC bool simulation_consumer_started;
 STATIC simulation_status_e simulation_arrival_feeder_result;
 STATIC simulation_status_e simulation_departure_feeder_result;
 
@@ -201,6 +203,11 @@ STATIC simulation_status_e simulation_join_flight(uint8_t index) {
 STATIC simulation_status_e simulation_fail(simulation_status_e status, uint8_t count) {
 	// No feeder may touch the schedules or the lanes after the run returns, as with the flights.
 	(void)simulation_join_feeders();
+	if (simulation_consumer_started == true) {
+		arrival_simulation_consumer_abort();
+		(void)arrival_simulation_consumer_join();
+		simulation_consumer_started = false;
+	}
 	for (uint8_t i = 0u; i < count; i++) {
 		if (simulation_runtimes[i].started == true) {
 			(void)flight_runtime_join(&simulation_runtimes[i]);
@@ -294,9 +301,28 @@ simulation_status_e simulation_run(const flight_generator_config_t* config) {
 		}
 	}
 
+	// The arriving-passenger consumer starts only now: every on-block event is already queued
+	// (the FIFO holds the whole run), and its passport threads must not perturb the flight
+	// worker creation pattern above. It drains the FIFO and runs each arrival to its exit.
+	if (arrival_simulation_consumer_start(simulation_arrivals, simulation_arrival_count)
+			!= ARRIVAL_SIMULATION_OK) {
+		return simulation_fail(SIMULATION_STATUS_THREAD_ERROR, config->flight_count);
+	}
+	simulation_consumer_started = true;
+
 	const simulation_status_e feeders = simulation_join_feeders();
 	if (feeders != SIMULATION_STATUS_OK) {
+		// A dead feeder may never deliver the events the consumer is waiting for.
+		arrival_simulation_consumer_abort();
+	}
+	const arrival_simulation_status_e consumer = arrival_simulation_consumer_join();
+	simulation_consumer_started = false;
+	if (feeders != SIMULATION_STATUS_OK) {
 		return feeders;
+	}
+	if (consumer != ARRIVAL_SIMULATION_OK) {
+		return (consumer == ARRIVAL_SIMULATION_CLOCK_ERROR)
+			? SIMULATION_STATUS_CLOCK_ERROR : SIMULATION_STATUS_THREAD_ERROR;
 	}
 
 	LOG_INFO("simulation finished: %u flights ran to their gate close",
