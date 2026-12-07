@@ -14,7 +14,8 @@
 
 
 /* Types -----------------------------------------------------------------------------------------*/
-typedef uint16_t tick_t;
+typedef uint32_t tick_t;
+_Static_assert(sizeof(tick_t) == sizeof(uint32_t), "simulation ticks must stay 32-bit");
 
 typedef enum {
 	CLOCK_STATUS_OK,

@@ -67,7 +67,8 @@ void gui_element_encode(uint8_t* out, const gui_element_t* element) {
 	uint8_t narrow = element->flight_id;
 
 	if (element->type == GUI_ELEMENT_FLIGHT_CREATED) {
-		wide = element->departure_tick;
+		/* The established GUI wire field retains its low 16-bit tick value. */
+		wide = (uint16_t)element->departure_tick;
 	} else if (element->type == GUI_ELEMENT_FLIGHT_ASSIGNED) {
 		wide = (uint16_t)((uint16_t)element->check_in_group
 			| (uint16_t)((uint16_t)element->gate << 8));

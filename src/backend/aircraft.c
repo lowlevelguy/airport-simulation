@@ -78,6 +78,7 @@ void aircraft_publish_on_block(const flight_t* flight) {
 	const on_block_event_t event = {
 		.flight_id = flight->id,
 		.lane_group = flight->lane_group_idx,
+		.passenger_count = flight->registrations_count,
 		.tick = clock_get_tick_count(),
 	};
 

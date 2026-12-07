@@ -15,6 +15,7 @@
 
 #include "unity.h"
 #include "aircraft.h"
+#include "arrival_simulation.h"
 #include "clock.h"
 #include "flight_generator.h"
 #include "gui_protocol.h"
@@ -100,10 +101,13 @@ static int count_events(const char* event_type) {
 	}
 
 	char line[256];
+	char row_type[32];
 	int count = 0;
+	unsigned tick = 0u;
 
 	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		if (strstr(line, event_type) != NULL) {
+		if ((sscanf(line, "%u,%31[^,]", &tick, row_type) == 2)
+				&& (strcmp(row_type, event_type) == 0)) {
 			count++;
 		}
 	}
@@ -130,6 +134,7 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	uint16_t packets = 0u;
 	uint16_t state_packets = 0u;
 	uint16_t invalid = 0u;
+	bool aircraft_drained = false;
 
 	(void)remove(TEST_EVENT_LOG);
 	TEST_ASSERT_TRUE(open_receiver());
@@ -148,9 +153,24 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_OK, simulation_run(&schedule));
 		// The real clock must have advanced past the flight's check-in opening.
 		TEST_ASSERT_TRUE(clock_get_tick_count() > 1000u);
+		aircraft_stages_deinit();
+		aircraft_drained = true;
+		on_block_event_t on_blocks[AIRCRAFT_ON_BLOCK_CAPACITY];
+		uint8_t on_block_count = 0u;
+		while ((on_block_count < AIRCRAFT_ON_BLOCK_CAPACITY)
+				&& aircraft_on_block_next(&on_blocks[on_block_count])) on_block_count++;
+		TEST_ASSERT_EQUAL_UINT8(AIRCRAFT_ON_BLOCK_CAPACITY, on_block_count);
+		arrival_simulation_config_t arrivals;
+		arrival_simulation_config_default(&arrivals);
+		arrivals.release_delay_ticks = 2u;
+		arrivals.release_window_ticks = 2u;
+		arrivals.flights.bags_delay_ticks = 20u;
+		arrivals.passport.mean_service_seconds = 1u;
+		TEST_ASSERT_EQUAL_INT(ARRIVAL_SIMULATION_OK,
+			arrival_simulation_run_on_blocks(&arrivals, on_blocks, on_block_count));
 	}
 
-	aircraft_stages_deinit();
+	if (!aircraft_drained) aircraft_stages_deinit();
 	stages_deinit();
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_stop());
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_deinit());
@@ -161,6 +181,8 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	TEST_ASSERT_TRUE(state_packets > 0u);
 	TEST_ASSERT_EQUAL_INT(1, count_events("flight_created"));
 	TEST_ASSERT_EQUAL_INT(1, count_events("flight_finished"));
+	TEST_ASSERT_EQUAL_INT(AIRCRAFT_ON_BLOCK_CAPACITY, count_events("on_block"));
+	TEST_ASSERT_TRUE(count_events("arrival_passenger_exited") > 0);
 
 	(void)close(receiver_fd);
 	receiver_fd = -1;

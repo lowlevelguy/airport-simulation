@@ -336,7 +336,7 @@ The interface this track publishes, frozen at step 1 and unchanged since:
 
 - **Header:** `src/backend/aircraft.h`. Pop side: `aircraft_on_block_next(on_block_event_t*)`
   (non-blocking; `false` when empty) with
-  `on_block_event_t { uint8_t flight_id; uint8_t lane_group; tick_t tick; }`. The event is
+  `on_block_event_t { uint8_t flight_id; uint8_t lane_group; uint8_t passenger_count; tick_t tick; }`. The event is
   published when taxi-in completes — the aircraft is parked at `lane_group` — and `tick` is that
   actual completion tick, identical to the `on_block` CSV row's timestamp. Order is schedule
   order: the single landing runway and single taxi-in server preserve feeder push order.
@@ -346,15 +346,12 @@ The interface this track publishes, frozen at step 1 and unchanged since:
 - **IDs and records:** arrival flight identifiers start at 128
   (`FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET`); the generated arrival `flight_t` records carry the
   scheduled landing tick in `departure_time`, their deplaning gate in `lane_group_idx` and the
-  generated passenger count in `registrations_count`. The on-block event alone does not carry
-  the count: at integration the consumer will need a lookup from flight identifier to that
-  record (a small accessor to agree then — this track deliberately did not invent one with no
-  consumer). Until then, stub tests should draw their own counts, as the arrival-passenger
-  draft already envisages.
+  generated passenger count in `registrations_count`. The on-block event copies the passenger
+  count, so the consumer does not depend on the aircraft schedule's private storage.
 - **Lifecycle at integration:** `aircraft_init()` and `aircraft_stages_init()` run before
   `simulation_run()` (see `main.c`); `aircraft_stages_deinit()` drains both aircraft paths
-  after it. The queue is static storage, so events remain poppable after the run; a live
-  consumer thread should still drain concurrently to keep the 8-deep FIFO from filling.
+  after it. The application drains the static eight-event queue after the aircraft run and passes
+  the records to the passenger flow; its capacity matches the current eight-arrival run limit.
 - **CSV:** arrival rows are `landing`, `taxi_in`, `on_block` under the arrival identifier;
   departure aircraft rows are `taxi_out`, `takeoff` under the departure identifier.
 - **Wire:** aircraft phases are also reported to the GUI since §10 below; the arrival-

@@ -21,15 +21,15 @@ cannot itself be called `iteration-2` because git refs cannot hold both `iterati
 
 The tracks meet at one interface, so neither blocks the other:
 
-- The aircraft track publishes, per arriving flight, an **on-block event** (aircraft parked at
-  its gate) with the flight identifier and tick, in the CSV event log and through an internal
-  queue/callback the passenger track consumes.
-- The arrival-passenger track consumes that event to start deplaning; it does not model the
-  aircraft's arrival itself.
-- Shared resources are declared upfront: the four gates are owned by the aircraft track (the
-  passenger track only reads on-block state), passport lanes are shared between inbound and
-  outbound passengers unless a track plan says otherwise, and the runways are owned by the
-  aircraft track.
+- The aircraft track publishes one **on-block event** after taxi-in, with flight ID, gate group,
+  passenger count, and actual on-block tick. It writes the matching CSV event and queues the
+  typed record for the passenger track.
+- The passenger track consumes those records and starts deplaning from the actual on-block tick.
+  It does not generate a second inbound flight schedule in the integrated application. The
+  standalone `--arrivals` option remains available for a synthetic passenger-only scenario.
+- The four gates and runways are owned by the aircraft track. Inbound passport lanes remain
+  separate from the departure passport lanes in this iteration; baggage availability is modelled
+  as a flight-level ready event rather than a staffed belt queue.
 
 ## 3. Out of scope
 
@@ -40,7 +40,17 @@ declares.
 
 ## 4. Verification
 
-Each track carries its own unit tests and an integration test against the contract above (the
-passenger track tests against a stub on-block source until the aircraft track publishes real
-ones). `iteration-2-integration` runs the full preset suite (debug, asan, tsan, valgrind, helgrind) at
-integration points.
+Each track carries its own unit tests. The combined debug suite includes a real-clock end-to-end
+test that runs aircraft arrivals, consumes their on-block records, and verifies passenger exits.
+The standalone arrivals tests also inject on-block records to verify passenger counts, IDs, and
+timestamps at the track boundary.
+
+## 5. Integration checklist
+
+- [x] Merge the aircraft and arriving-passenger implementations into this integration branch.
+- [x] Carry passenger count in the on-block record so the consumer needs no private schedule
+  lookup.
+- [x] Run the integrated arrival-passenger flow from the default application path; retain
+  `--arrivals` for isolated synthetic runs.
+- [x] Verify both injected on-block records and the real aircraft-to-passenger path.
+- [x] Run the combined 40-test debug suite and the arrival metrics fixtures.

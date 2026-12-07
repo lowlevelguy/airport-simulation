@@ -516,6 +516,11 @@ add_cmock_test(
 	SOURCES
 		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_realtime_gui.c
 		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
 		${CMAKE_SOURCE_DIR}/src/backend/simulation.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight_generator.c
 		${CMAKE_SOURCE_DIR}/src/backend/flight_runtime.c
@@ -656,4 +661,113 @@ add_cmock_test(
 		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
 	INCLUDES
 		${GUI_TEST_INCLUDES}
+)
+
+add_cmock_test(
+	NAME test_random_stream
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/random/test_random_stream.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_flight_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_flight_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_passenger_generator
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_passenger_generator.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_passport
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+)
+
+add_cmock_test(
+	NAME test_arrival_simulation
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+)
+
+add_cmock_test(
+	NAME test_arrival_failure_cleanup
+	SOURCES
+		${CMAKE_CURRENT_SOURCE_DIR}/flight/test_arrival_failure_cleanup.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_simulation.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passport.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_flight.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_passenger.c
+		${CMAKE_SOURCE_DIR}/src/backend/arrival_random.c
+		${CMAKE_SOURCE_DIR}/src/backend/event_log.c
+		${CMAKE_SOURCE_DIR}/src/backend/clock.c
+		${CMAKE_SOURCE_DIR}/src/backend/queue.c
+		${CMAKE_SOURCE_DIR}/src/backend/random.c
+		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
+	INCLUDES
+		${CMAKE_SOURCE_DIR}/src
+		${CMAKE_SOURCE_DIR}/src/backend
+	LIBS
+		Threads::Threads
+		m
+	LINK_OPTIONS
+		-Wl,--wrap=pthread_create
+		-Wl,--wrap=clock_set_alarm_until
 )

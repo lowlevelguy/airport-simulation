@@ -3,3 +3,4 @@ build/
 Testing/
 .clangd
 airport-events.csv
+__pycache__/

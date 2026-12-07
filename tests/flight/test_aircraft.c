@@ -9,7 +9,12 @@ tick_t clock_get_tick_count(void) {
 }
 
 static bool push_event(uint8_t flight_id) {
-	const on_block_event_t event = {flight_id, 1u, (tick_t)(100u + flight_id)};
+	const on_block_event_t event = {
+		.flight_id = flight_id,
+		.lane_group = 1u,
+		.passenger_count = 1u,
+		.tick = (tick_t)(100u + flight_id),
+	};
 
 	return aircraft_on_block_push(&event);
 }
@@ -49,6 +54,7 @@ void test_on_block_push_pop_preserves_order(void) {
 		TEST_ASSERT_TRUE(aircraft_on_block_next(&event));
 		TEST_ASSERT_EQUAL_UINT8(expected, event.flight_id);
 		TEST_ASSERT_EQUAL_UINT8(1u, event.lane_group);
+		TEST_ASSERT_EQUAL_UINT8(1u, event.passenger_count);
 		TEST_ASSERT_EQUAL_UINT16((uint16_t)(100u + expected), event.tick);
 	}
 	TEST_ASSERT_FALSE(aircraft_on_block_next(&event));

@@ -17,6 +17,7 @@
 typedef struct {
 	uint8_t flight_id;
 	uint8_t lane_group;
+	uint8_t passenger_count;
 	tick_t tick;
 } on_block_event_t;
 

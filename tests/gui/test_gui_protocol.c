@@ -14,7 +14,7 @@ void tearDown(void) {
 /* Tests ---------------------------------------------------------------------*/
 static void test_header_is_eight_bytes_on_the_wire(void) {
 	TEST_ASSERT_EQUAL_UINT(8, GUI_HEADER_SIZE);
-	TEST_ASSERT_EQUAL_UINT(2, sizeof(tick_t));	// the layout assumes the back end's 16-bit tick
+	TEST_ASSERT_EQUAL_UINT(4, sizeof(tick_t));	// the simulation tick is 32-bit; wire remains fixed
 }
 
 static void test_encoding_is_little_endian_at_fixed_offsets(void) {

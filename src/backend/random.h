@@ -2,6 +2,42 @@
 
 #include <stdint.h>
 
+
+/* Types -----------------------------------------------------------------------------------------*/
+typedef struct {
+	uint32_t state;
+} random_stream_t;
+
+
+/* Stream functions ------------------------------------------------------------------------------*/
+/**
+ * @brief Initialises an independent deterministic random stream.
+ *
+ * A zero seed is mapped to a fixed non-zero state because xorshift32 cannot escape zero.
+ */
+void random_stream_init(random_stream_t* stream, uint32_t seed);
+
+/**
+ * @brief Returns the next 32-bit value from @p stream.
+ */
+uint32_t random_stream_next(random_stream_t* stream);
+
+/**
+ * @brief Derives a stable stream seed from a master seed and domain identifiers.
+ */
+uint32_t random_stream_derive_seed(uint32_t master_seed, uint32_t domain_id,
+		uint32_t item_id);
+
+/**
+ * @brief Returns a uniform integer in [0, @p upper_bound) from @p stream.
+ */
+uint32_t random_stream_uniform_uint(random_stream_t* stream, uint32_t upper_bound);
+
+/**
+ * @brief Samples a capped exponential value using only @p stream.
+ */
+float random_stream_exp(random_stream_t* stream, float mean, float cap);
+
 /**
  * @brief Returns a positive real sampled from an exponential distribution of mean @p mean, or
  * @p cap when the sampled value exceeds it.
