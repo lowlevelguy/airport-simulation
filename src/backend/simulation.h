@@ -30,12 +30,19 @@ typedef enum {
  * must be initialised before the call, and the flights and their runtimes must stay alive for the
  * whole run, because the stage servers keep pointers into them.
  *
+ * The driver also generates the independent arrival schedule (with the arrival defaults) and
+ * paces both aircraft paths with one feeder thread each — arrivals onto the landing runway at
+ * their landing ticks, departures onto taxi-out at their departure ticks — joining both feeders
+ * before returning on every path. The aircraft stages must therefore be initialised before the
+ * call too (aircraft_stages_init()), and drained by the caller afterwards.
+ *
  * @param config: schedule settings, as @ref flight_generator_config_t
  *
  * @return @c SIMULATION_STATUS_OK when every flight ran to its gate close, @c INVALID for a null
  * config or a flight count outside [1, @ref SIMULATION_MAX_FLIGHTS], @c SCHEDULE_ERROR when the
  * generator cannot fit the flights into the horizon, @c CLOCK_ERROR when the clock refuses an
- * alarm, or @c THREAD_ERROR when a flight's worker cannot be created or joined
+ * alarm (the driver's, a flight worker's or a feeder's), or @c THREAD_ERROR when a flight worker
+ * or a feeder cannot be created or joined
  *
  * @note The driver owns the schedule and the runtimes, so a process runs one simulation: a second
  * call returns @c INVALID instead of reusing storage that the stage servers may still reference.

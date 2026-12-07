@@ -60,6 +60,21 @@ static void add_remove(uint16_t id) {
 	add_location(GUI_LOCATION_REMOVED, id);
 }
 
+static void add_aircraft_code(uint8_t flight, uint8_t phase, uint8_t duration_code) {
+	gui_element_t e = {.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = flight,
+		.aircraft_phase = phase, .aircraft_duration_code = duration_code};
+	add(&e);
+}
+
+static void add_aircraft(uint8_t flight, uint8_t phase) {
+	add_aircraft_code(flight, phase, 0u);
+}
+
+static void add_capability(uint16_t mask) {
+	gui_element_t e = {.type = GUI_ELEMENT_CAPABILITY, .capability_mask = mask};
+	add(&e);
+}
+
 // Sends the elements added so far as one datagram, then starts a new one
 static gui_protocol_status_e send_seq(uint8_t kind, uint16_t seq, tick_t tick) {
 	gui_header_t h = {kind, pkt_count, seq, tick};
@@ -89,6 +104,27 @@ static const gui_flight_t* flight(uint8_t id) {
 	int32_t i = gui_store_find_flight(&store, id);
 	TEST_ASSERT_TRUE_MESSAGE(i >= 0, "flight not stored");
 	return &store.flights[i];
+}
+
+static const gui_aircraft_t* aircraft(uint8_t flight_id) {
+	for (int32_t i = 0; i < GUI_STORE_AIRCRAFT; i++) {
+		if ((store.aircraft[i].used == true)
+				&& (store.aircraft[i].flight_id == flight_id)) {
+			return &store.aircraft[i];
+		}
+	}
+	TEST_FAIL_MESSAGE("aircraft not stored");
+	return NULL;
+}
+
+static bool has_aircraft(uint8_t flight_id) {
+	for (int32_t i = 0; i < GUI_STORE_AIRCRAFT; i++) {
+		if ((store.aircraft[i].used == true)
+				&& (store.aircraft[i].flight_id == flight_id)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // Flight 7 (group 1, gate 2) and flight 9 (group 0, gate 3), as one update at tick 10
@@ -776,6 +812,52 @@ static void test_dump_lists_flights_in_table_order_and_missed_marks(void) {
 }
 
 
+static void test_aircraft_moved_sets_phase_and_creates_arrival_record(void) {
+	two_flights();
+	add_aircraft_code(7, GUI_AIRCRAFT_TAXI_OUT, 100u);
+	add_aircraft(129, GUI_AIRCRAFT_APPROACH);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 20));
+
+	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, aircraft(7)->phase);
+	TEST_ASSERT_EQUAL_UINT8(100u, aircraft(7)->duration_code);
+	TEST_ASSERT_EQUAL_UINT16(20u, aircraft(7)->phase_start);
+	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_APPROACH, aircraft(129)->phase);
+	// An arrival aircraft is its own record, not a flight record.
+	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_flight(&store, 129));
+
+	const uint32_t ignored_before = store.ignored;
+	add_aircraft(7, 200u);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 21));
+	TEST_ASSERT_EQUAL_UINT32(ignored_before + 1u, store.ignored);
+	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, aircraft(7)->phase);
+}
+
+static void test_snapshot_carries_capability_and_aircraft(void) {
+	add_capability(GUI_CAPABILITY_AIRCRAFT);
+	add_flight(7, 3000);
+	add_assign(7, 1, 2);
+	add_aircraft(7, GUI_AIRCRAFT_HOLD);
+	add_aircraft(129, GUI_AIRCRAFT_AT_STAND);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 30));
+
+	TEST_ASSERT_TRUE(store.aircraft_capable);
+	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_HOLD, aircraft(7)->phase);
+	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_AT_STAND, aircraft(129)->phase);
+
+	// A snapshot listing neither drops the aircraft records (and the flight) it omits.
+	add_capability(GUI_CAPABILITY_AIRCRAFT);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 31));
+	TEST_ASSERT_TRUE(store.aircraft_capable);
+	TEST_ASSERT_FALSE(has_aircraft(7));
+	TEST_ASSERT_FALSE(has_aircraft(129));
+
+	// A snapshot without a capability element clears the flag (an older back end).
+	add_flight(7, 3000);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_SNAPSHOT, 32));
+	TEST_ASSERT_FALSE(store.aircraft_capable);
+}
+
+
 int main(void) {
 	UNITY_BEGIN();
 	RUN_TEST(test_init_is_empty);
@@ -811,5 +893,7 @@ int main(void) {
 	RUN_TEST(test_full_passenger_table_ignores_more);
 	RUN_TEST(test_dump_is_deterministic);
 	RUN_TEST(test_dump_lists_flights_in_table_order_and_missed_marks);
+	RUN_TEST(test_aircraft_moved_sets_phase_and_creates_arrival_record);
+	RUN_TEST(test_snapshot_carries_capability_and_aircraft);
 	return UNITY_END();
 }

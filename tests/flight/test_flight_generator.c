@@ -10,6 +10,7 @@
 #include "passenger_generator.h"
 #include "stages/check_in.h"
 #include "stages/gate.h"
+#include "stages/runway.h"
 
 
 #define TEST_FLIGHTS_CAPACITY		(16u)
@@ -344,6 +345,173 @@ void test_generated_flights_work_with_passenger_generator(void) {
 }
 
 
+/* Arrival generation tests ----------------------------------------------------------------------*/
+/**
+ * @brief Verifies arrival IDs, rotating groups, registration bounds, horizon and separation.
+ */
+static void assert_valid_arrival_schedule(const arrival_generator_config_t* cfg,
+		const flight_t* schedule, uint8_t count) {
+	for (uint8_t i = 0u; i < count; i++) {
+		TEST_ASSERT_EQUAL_UINT8((uint8_t)(FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET + i),
+			schedule[i].id);
+		TEST_ASSERT_EQUAL_UINT8((uint8_t)(i % FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT),
+			schedule[i].lane_group_idx);
+		TEST_ASSERT_TRUE(schedule[i].registrations_count >= cfg->min_registrations);
+		TEST_ASSERT_TRUE(schedule[i].registrations_count <= cfg->max_registrations);
+		TEST_ASSERT_TRUE((uint32_t)schedule[i].departure_time < (uint32_t)cfg->horizon_ticks);
+
+		if (i > 0u) {
+			TEST_ASSERT_TRUE(schedule[i].departure_time > schedule[i - 1u].departure_time);
+			TEST_ASSERT_TRUE((uint32_t)schedule[i].departure_time
+				- (uint32_t)schedule[i - 1u].departure_time >= (uint32_t)cfg->min_separation);
+		}
+	}
+}
+
+/**
+ * @brief The arrival defaults mirror the departure defaults, with the landing separation.
+ */
+void test_arrival_config_default_sets_expected_values(void) {
+	arrival_generator_config_t cfg = {0};
+
+	flight_generator_arrival_config_default(NULL);
+	flight_generator_arrival_config_default(&cfg);
+
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GENERATOR_DEFAULT_ARRIVAL_COUNT, cfg.arrival_count);
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GENERATOR_DEFAULT_MIN_REGISTRATIONS,
+		cfg.min_registrations);
+	TEST_ASSERT_EQUAL_UINT8(FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS,
+		cfg.max_registrations);
+	TEST_ASSERT_EQUAL_UINT16(STAGE_MINUTES_TO_TICKS(
+		FLIGHT_GENERATOR_DEFAULT_ARRIVAL_HORIZON_MINUTES), cfg.horizon_ticks);
+	TEST_ASSERT_EQUAL_UINT16(STAGE_RUNWAY_LANDING_SEPARATION_TICKS, cfg.min_separation);
+}
+
+/**
+ * @brief A default arrival generation satisfies every arrival invariant.
+ */
+void test_generate_arrivals_default_schedule_is_valid(void) {
+	arrival_generator_config_t cfg = {0};
+
+	flight_generator_arrival_config_default(&cfg);
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	assert_valid_arrival_schedule(&cfg, flights, cfg.arrival_count);
+}
+
+/**
+ * @brief Repeated arrival generations preserve sorting, separation and bounds.
+ */
+void test_generate_arrivals_repeated_runs_preserve_invariants(void) {
+	arrival_generator_config_t cfg = {0};
+
+	flight_generator_arrival_config_default(&cfg);
+	for (uint8_t round = 0u; round < 16u; round++) {
+		TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+			flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+		assert_valid_arrival_schedule(&cfg, flights, cfg.arrival_count);
+	}
+}
+
+/**
+ * @brief A single arrival fits a small horizon, and a tight-but-feasible packing still fits.
+ */
+void test_generate_arrivals_single_flight_and_tight_horizon(void) {
+	arrival_generator_config_t cfg = {
+		.arrival_count = 1u,
+		.min_registrations = 30u,
+		.max_registrations = 60u,
+		.horizon_ticks = 100u,
+		.min_separation = 10u,
+	};
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	assert_valid_arrival_schedule(&cfg, flights, cfg.arrival_count);
+
+	cfg.arrival_count = 8u;
+	cfg.horizon_ticks = 3400u;
+	cfg.min_separation = (tick_t)STAGE_RUNWAY_LANDING_SEPARATION_TICKS;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	assert_valid_arrival_schedule(&cfg, flights, cfg.arrival_count);
+}
+
+/**
+ * @brief Fixed registration bounds are honoured for arrivals.
+ */
+void test_generate_arrivals_fixed_registration_bounds(void) {
+	arrival_generator_config_t cfg = {0};
+
+	flight_generator_arrival_config_default(&cfg);
+	cfg.arrival_count = 4u;
+	cfg.min_registrations = 42u;
+	cfg.max_registrations = 42u;
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_OK,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	for (uint8_t i = 0u; i < cfg.arrival_count; i++) {
+		TEST_ASSERT_EQUAL_UINT8(42u, flights[i].registrations_count);
+	}
+}
+
+/**
+ * @brief Invalid arrival configurations are rejected; a horizon too short for the count at
+ * the separation reports CAPACITY_EXCEEDED with zeroed output.
+ */
+void test_generate_arrivals_rejects_invalid_and_capacity(void) {
+	static flight_t big_flights[200];
+	arrival_generator_config_t cfg = {0};
+
+	flight_generator_arrival_config_default(&cfg);
+
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, NULL, TEST_FLIGHTS_CAPACITY));
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(NULL, flights, TEST_FLIGHTS_CAPACITY));
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, 4u));
+
+	cfg.arrival_count = 0u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	flight_generator_arrival_config_default(&cfg);
+
+	cfg.min_registrations = (uint8_t)(cfg.max_registrations + 1u);
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	flight_generator_arrival_config_default(&cfg);
+
+	cfg.max_registrations = (uint8_t)(FLIGHT_MAX_REGISTRATIONS + 1u);
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	flight_generator_arrival_config_default(&cfg);
+
+	cfg.horizon_ticks = 0u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	flight_generator_arrival_config_default(&cfg);
+
+	cfg.min_separation = 0u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	flight_generator_arrival_config_default(&cfg);
+
+	cfg.arrival_count = 129u;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_INVALID,
+		flight_generator_generate_arrivals(&cfg, big_flights, 200u));
+	flight_generator_arrival_config_default(&cfg);
+
+	// Eight arrivals at 200-tick separation need a span of 1400 ticks.
+	cfg.horizon_ticks = 1399u;
+	cfg.min_separation = (tick_t)STAGE_RUNWAY_LANDING_SEPARATION_TICKS;
+	TEST_ASSERT_EQUAL_INT(FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED,
+		flight_generator_generate_arrivals(&cfg, flights, TEST_FLIGHTS_CAPACITY));
+	TEST_ASSERT_EQUAL_UINT8(0u, flights[0].id);
+	TEST_ASSERT_EQUAL_UINT16(0u, flights[0].departure_time);
+}
+
+
 /* Unity harness ---------------------------------------------------------------------------------*/
 void setUp(void) {
 	memset(flights, 0, sizeof(flights));
@@ -366,6 +534,12 @@ int main(void) {
 	RUN_TEST(test_generate_fixed_registration_bounds);
 	RUN_TEST(test_generate_rejects_invalid_arguments_and_overflow);
 	RUN_TEST(test_generated_flights_work_with_passenger_generator);
+	RUN_TEST(test_arrival_config_default_sets_expected_values);
+	RUN_TEST(test_generate_arrivals_default_schedule_is_valid);
+	RUN_TEST(test_generate_arrivals_repeated_runs_preserve_invariants);
+	RUN_TEST(test_generate_arrivals_single_flight_and_tight_horizon);
+	RUN_TEST(test_generate_arrivals_fixed_registration_bounds);
+	RUN_TEST(test_generate_arrivals_rejects_invalid_and_capacity);
 
 	return UNITY_END();
 }

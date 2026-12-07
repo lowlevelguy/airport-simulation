@@ -97,7 +97,8 @@ stage_t check_in_stage = {
 /* Public functions ------------------------------------------------------------------------------*/
 void check_in_init(void) {
 	stage_init_lanes(check_in_stage.lanes, check_in_lane_buffers,
-		check_in_stage.lane_count, STAGE_CHECK_IN_MEAN_SERVICE_SECONDS * 1000.0f);
+		check_in_stage.lane_count, STAGE_CHECK_IN_MEAN_SERVICE_SECONDS * 1000.0f,
+		STAGE_LANE_CAPACITY);
 	stage_start_servers(&check_in_stage, check_in_server);
 }
 

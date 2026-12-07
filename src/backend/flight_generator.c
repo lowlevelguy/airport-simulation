@@ -9,6 +9,7 @@
 #include "random.h"
 #include "stages/check_in.h"
 #include "stages/gate.h"
+#include "stages/runway.h"
 
 #include "flight_generator.h"
 
@@ -19,6 +20,10 @@
 #else /* defined(BUILD_TESTING) */
 #define STATIC
 #endif /* BUILD_TESTING */
+
+// Bounded resampling when drawing a landing tick: at the default horizon and separation a
+// rejection is rare, and the bound turns a (near-)saturated horizon into CAPACITY_EXCEEDED.
+#define FLIGHT_GENERATOR_ARRIVAL_MAX_ATTEMPTS	(100u)
 
 _Static_assert(FLIGHT_GENERATOR_DEFAULT_MIN_REGISTRATIONS
 	<= FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS,
@@ -250,6 +255,77 @@ STATIC uint8_t flight_generator_assign_group(const tick_t* slot_free_at, uint8_t
 	return 0u;
 }
 
+/**
+ * @brief Validates an arrival generation configuration and destination capacity.
+ *
+ * @param config: candidate generation parameters
+ * @param capacity: caller-provided flight array capacity
+ *
+ * @return @c true if all fields are in range, @c false otherwise
+ */
+STATIC bool flight_generator_is_valid_arrival_config(const arrival_generator_config_t* config,
+		uint8_t capacity) {
+	if (config == NULL) {
+		return false;
+	}
+
+	if ((config->arrival_count == 0u) || (config->arrival_count > capacity)) {
+		return false;
+	}
+
+	if ((config->min_registrations > config->max_registrations)
+			|| (config->max_registrations > FLIGHT_MAX_REGISTRATIONS)) {
+		return false;
+	}
+
+	if ((config->horizon_ticks == 0u) || (config->min_separation == 0u)) {
+		return false;
+	}
+
+	if (((uint32_t)FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET + (uint32_t)config->arrival_count - 1u)
+			> (uint32_t)UINT8_MAX) {
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * @brief Draws one landing tick at least @p separation from every tick already placed.
+ *
+ * @param flights: sorted prefix of @p count landing ticks in @c departure_time
+ * @param count: number of already-scheduled arrivals
+ * @param horizon: exclusive upper bound of the draw range [0, horizon)
+ * @param separation: minimum distance from every placed tick
+ * @param out_tick: destination for the drawn tick
+ *
+ * @return @c true if a tick was drawn within the attempt bound, @c false otherwise
+ */
+STATIC bool flight_generator_draw_arrival(const flight_t* flights, uint8_t count,
+		uint32_t horizon, uint32_t separation, tick_t* out_tick) {
+	for (uint32_t attempt = 0u; attempt < FLIGHT_GENERATOR_ARRIVAL_MAX_ATTEMPTS; attempt++) {
+		const tick_t candidate = (tick_t)random_uniform_uint(horizon);
+		bool clear = true;
+
+		for (uint8_t j = 0u; j < count; j++) {
+			int32_t distance = (int32_t)candidate - (int32_t)flights[j].departure_time;
+			if (distance < 0) {
+				distance = -distance;
+			}
+			if ((uint32_t)distance < separation) {
+				clear = false;
+				break;
+			}
+		}
+		if (clear == true) {
+			*out_tick = candidate;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 
 /* Public functions ------------------------------------------------------------------------------*/
 void flight_generator_config_default(flight_generator_config_t* config) {
@@ -265,6 +341,19 @@ void flight_generator_config_default(flight_generator_config_t* config) {
 	config->departure_granularity = STAGE_MINUTES_TO_TICKS(
 		FLIGHT_GENERATOR_DEFAULT_DEPARTURE_GRANULARITY_MINUTES);
 	config->coincidence_percent = FLIGHT_GENERATOR_DEFAULT_COINCIDENCE_PERCENT;
+}
+
+void flight_generator_arrival_config_default(arrival_generator_config_t* config) {
+	if (config == NULL) {
+		return;
+	}
+
+	config->arrival_count = FLIGHT_GENERATOR_DEFAULT_ARRIVAL_COUNT;
+	config->min_registrations = FLIGHT_GENERATOR_DEFAULT_MIN_REGISTRATIONS;
+	config->max_registrations = FLIGHT_GENERATOR_DEFAULT_MAX_REGISTRATIONS;
+	config->horizon_ticks = STAGE_MINUTES_TO_TICKS(
+		FLIGHT_GENERATOR_DEFAULT_ARRIVAL_HORIZON_MINUTES);
+	config->min_separation = STAGE_RUNWAY_LANDING_SEPARATION_TICKS;
 }
 
 FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_t* config,
@@ -335,5 +424,59 @@ FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_
 
 	LOG_INFO("generated %u flights over horizon [%u, %u)",
 		(unsigned)config->flight_count, (unsigned)earliest, (unsigned)latest_end);
+	return FLIGHT_GENERATOR_STATUS_OK;
+}
+
+FlightGeneratorStatus_e flight_generator_generate_arrivals(
+		const arrival_generator_config_t* config, flight_t* flights, uint8_t capacity) {
+	if ((flights == NULL) || (flight_generator_is_valid_arrival_config(config, capacity)
+			== false)) {
+		return FLIGHT_GENERATOR_STATUS_INVALID;
+	}
+
+	const uint32_t horizon = (uint32_t)config->horizon_ticks;
+	const uint32_t separation = (uint32_t)config->min_separation;
+
+	memset(flights, 0, sizeof(flight_t) * (size_t)config->arrival_count);
+
+	// Even packed back-to-back at the minimum separation the flights must fit the horizon.
+	const uint32_t packed_span = (uint32_t)(config->arrival_count - 1u) * separation;
+	if (packed_span >= horizon) {
+		LOG_ERROR("cannot schedule %u arrivals within horizon [0, %u) at least %u ticks apart",
+			(unsigned)config->arrival_count, (unsigned)horizon, (unsigned)separation);
+		return FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED;
+	}
+
+	for (uint8_t i = 0u; i < config->arrival_count; i++) {
+		tick_t landing = 0u;
+
+		if (flight_generator_draw_arrival(flights, i, horizon, separation, &landing)
+				== false) {
+			LOG_ERROR("cannot schedule %u arrivals within horizon [0, %u) at least %u ticks"
+				" apart", (unsigned)config->arrival_count, (unsigned)horizon,
+				(unsigned)separation);
+			memset(flights, 0, sizeof(flight_t) * (size_t)config->arrival_count);
+			return FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED;
+		}
+		flight_generator_insert_departure(flights, i, landing);
+	}
+
+	const uint32_t reg_span = (uint32_t)config->max_registrations
+		- (uint32_t)config->min_registrations + 1u;
+
+	for (uint8_t i = 0u; i < config->arrival_count; i++) {
+		const tick_t landing = flights[i].departure_time;
+		const uint8_t group = (uint8_t)(i % FLIGHTS_CONCURRENT_DEPARTURES_MAX_COUNT);
+		const uint8_t registrations = (uint8_t)(config->min_registrations
+			+ random_uniform_uint(reg_span));
+		const uint8_t id = (uint8_t)(FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET + i);
+
+		flight_init(&flights[i], id, group, registrations, landing);
+		LOG_DEBUG("arrival flight %u scheduled: landing=%u registrations=%u group=%u",
+			(unsigned)id, (unsigned)landing, (unsigned)registrations, (unsigned)group);
+	}
+
+	LOG_INFO("generated %u arrivals over horizon [0, %u) at least %u ticks apart",
+		(unsigned)config->arrival_count, (unsigned)horizon, (unsigned)separation);
 	return FLIGHT_GENERATOR_STATUS_OK;
 }

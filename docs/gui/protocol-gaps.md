@@ -19,8 +19,10 @@ front end on the `gui` branch.
 | 10 | **Flights are never removed by an update.** | A flight stays (closed) until a snapshot omits it or another flight is assigned its gate. | Fine with periodic snapshots; noted so that the back end keeps sending them. |
 | 11 | **A passenger still walking in cannot be listed in a snapshot.** Snapshots carry no `PASSENGER_CREATED` and list only passengers in lanes, so a passenger created but not yet routed is "omitted" by every snapshot taken while it walks in; removing it would make its next move unknown, and it would vanish until the following snapshot. | A snapshot keeps an unrouted passenger it could not list, once: an unrouted passenger that has already survived one snapshot is removed by the next. | Either allow `PASSENGER_CREATED` in snapshots for passengers not yet routed, or state in plan section 6 that a passenger is routed within one snapshot period of its creation. |
 
-Not gaps, by design: aircraft and arrival elements wait for the back end (views 6 and 7 are drawn
-disabled); there is no hello, version, ACK or reconnect.
+Not gaps, by design: aircraft phases are now reported by the back end, with planned durations
+for service phases (queueing phases are stepped — see `docs/iteration-2/aircraft.md` §10 for
+the phase mapping; arrival passenger elements still wait); there is no hello, version, ACK or
+reconnect.
 
 ## How the synthetic feed is told apart
 

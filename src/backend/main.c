@@ -1,6 +1,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 
+#include "aircraft.h"
 #include "clock.h"
 #include "flight_generator.h"
 #include "log.h"
@@ -29,6 +30,8 @@ static bool run_simulation(void) {
 	}
 
 	stages_init();
+	aircraft_init();
+	aircraft_stages_init();
 
 	bool ok = false;
 	if (telemetry_start() != TELEMETRY_STATUS_OK) {
@@ -39,6 +42,7 @@ static bool run_simulation(void) {
 		ok = (simulation_run(&schedule) == SIMULATION_STATUS_OK);
 	}
 
+	aircraft_stages_deinit();
 	stages_deinit();
 	(void)telemetry_stop();
 	(void)telemetry_deinit();

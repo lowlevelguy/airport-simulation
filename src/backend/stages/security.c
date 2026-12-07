@@ -72,7 +72,7 @@ stage_t departure_security_stage = {
 void security_init(void) {
 	stage_init_lanes(departure_security_stage.lanes, departure_security_lane_buffers,
 		departure_security_stage.lane_count,
-		STAGE_DEPARTURE_SECURITY_MEAN_SERVICE_SECONDS * 1000.0f);
+		STAGE_DEPARTURE_SECURITY_MEAN_SERVICE_SECONDS * 1000.0f, STAGE_LANE_CAPACITY);
 	stage_start_servers(&departure_security_stage, security_server);
 }
 
