@@ -58,7 +58,7 @@ static void harness_feed(uint32_t t_ms) {
 			more = false;
 		} else {
 			gui_header_t header = {0};
-			if (gui_store_apply(&harness_app.store, harness_packet, len, &header)
+			if (gui_derive_apply(&harness_app.store, harness_packet, len, &header)
 				== GUI_PROTOCOL_OK) {
 				gui_link_packet(&harness_app.link, header.tick, true, t_ms);
 			}

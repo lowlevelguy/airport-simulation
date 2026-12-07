@@ -308,6 +308,7 @@ add_cmock_test(
 		${CMAKE_CURRENT_SOURCE_DIR}/gui/test_gui_net.c
 		${CMAKE_SOURCE_DIR}/src/frontend/gui_net.c
 		${CMAKE_SOURCE_DIR}/src/frontend/gui_link.c
+		${CMAKE_SOURCE_DIR}/src/frontend/gui_derive.c
 		${CMAKE_SOURCE_DIR}/src/frontend/gui_store.c
 		${CMAKE_SOURCE_DIR}/src/gui_protocol.c
 	INCLUDES

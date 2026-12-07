@@ -41,7 +41,8 @@
  * Flights are listed in snapshots until they depart.
  *
  * Timeline (scenario time):
- *   0 ms         flights created and assigned (first update); heartbeats until arrivals start
+ *   0 ms         flights created and assigned (first update), except FL231, announced 240 min
+ *                before its departure (10000 ms); heartbeats until arrivals start
  *   560 ms       FL207 check-in opens (tick 840, T-180)
  *   3200 ms      the update of that step, which creates FL218's first passenger (and one FL207
  *                passenger), is DROPPED: its seq is consumed, so the front end counts one lost
@@ -109,6 +110,7 @@ typedef struct {
 	uint16_t next_id;			// next passenger_id
 	uint8_t pending_joins[SIM_FLIGHTS];	// boarding joins due while the gate waiting area is empty
 	bool drop;					// the update being built is the one to drop
+	bool announced[SIM_FLIGHTS];	// FLIGHT_CREATED sent (SCENARIO_ANNOUNCE_MIN before departure)
 	sim_pax_t pax[SIM_PAX];		// slot = flight * SIM_PAX_PER_FLIGHT + k
 	sim_lane_t lanes[SIM_LANES];
 } sim_scenario_t;

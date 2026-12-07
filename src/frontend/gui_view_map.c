@@ -205,8 +205,9 @@ STATIC void map_concourse(const gui_app_t* app, int32_t c) {
 	float phase = app->chevron[c];
 	int32_t shift = 0;
 
+	// The phase runs over GUI_CHEVRON_PERIOD px; scaled onto the travel so the wrap is seamless
 	if (phase > 0.0f) {
-		shift = (int32_t)phase % MAP_CHEVRON_TRAVEL;
+		shift = ((int32_t)phase * MAP_CHEVRON_TRAVEL) / GUI_CHEVRON_PERIOD;
 	}
 
 	gfx_rect(x0, y0, GUI_TILE, 3 * GUI_TILE, GUI_CORRIDOR);

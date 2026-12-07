@@ -20,6 +20,7 @@
 
 #define MAIN_FRAME_MS			20u		// fixed frame time of the scene and of headless runs
 #define MAIN_LOST_EXIT_MS		1000u	// --exit-when-lost: how long the link stays lost first
+#define MAIN_DRAW_LEAD_MS		1000u	// --scene --at: only this last stretch is drawn
 #define MAIN_DUMP_CAP			16384	// bytes of the state dump (240 passengers fit easily)
 #define MAIN_WINDOW_SCALE		2		// interactive window: 1280 x 720
 
@@ -162,7 +163,7 @@ STATIC void main_scene_step(uint32_t t_ms) {
 
 	while (len > 0u) {
 		gui_header_t header = {0};
-		if (gui_store_apply(&main_app.store, main_packet, len, &header) == GUI_PROTOCOL_OK) {
+		if (gui_derive_apply(&main_app.store, main_packet, len, &header) == GUI_PROTOCOL_OK) {
 			gui_link_packet(&main_app.link, header.tick, true, t_ms);
 		}
 		len = sim_scenario_next(&main_scene, t_ms, main_packet, sizeof(main_packet));
@@ -208,7 +209,8 @@ STATIC bool main_write_dump(const char* path) {
  * --scene plays the synthetic scenario in process, with no socket, at a fixed 20 ms per frame,
  * through the same store and link calls as the socket, so its frames are deterministic (golden
  * images); after the scenario is done it keeps stepping frames with no packets. --at stops the
- * scene when its time reaches MS; --frames stops after N frames. --click applies a click at a
+ * scene when its time reaches MS (only its last MAIN_DRAW_LEAD_MS are drawn); --frames stops
+ * after N frames. --click applies a click at a
  * canvas point just before the last frame is drawn (the previous frame's hit boxes are used).
  * --exit-when-lost stops 1000 ms (of the run's own time base) after the link was lost following
  * at least one packet. --screenshot saves the last frame at scale 1, --dump-state writes the
@@ -296,8 +298,15 @@ int main(int argc, char** argv) {
 			gui_app_click(&main_app, opt.click_x, opt.click_y);
 		}
 
-		gui_app_draw(&main_app);
-		drawn = true;
+		// A scene run to --at is drawn only for its last second: every walk, slot shift and ghost
+		// is shorter, so the image is the one a viewer watching from the start would see, at a
+		// fraction of the cost (a passenger not drawn before is placed as after a view switch)
+		bool skip = (opt.scene == true) && (opt.have_at == true)
+			&& ((t_ms + MAIN_DRAW_LEAD_MS) < opt.at_ms);
+		if (skip == false) {
+			gui_app_draw(&main_app);
+			drawn = true;
+		}
 	}
 
 	int status = 0;

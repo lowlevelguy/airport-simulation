@@ -226,6 +226,23 @@ void gui_derive_update(gui_store_t* store, tick_t now) {
 	}
 }
 
+gui_protocol_status_e gui_derive_apply(gui_store_t* store, const uint8_t* buf, size_t len,
+	gui_header_t* out_header) {
+	gui_header_t header = {0};
+
+	if ((gui_header_decode(buf, len, &header) == GUI_PROTOCOL_OK)
+		&& (header.kind == (uint8_t)GUI_PACKET_UPDATE) && (store->have_tick == true)) {
+		gui_derive_update(store, header.tick);
+	}
+
+	gui_protocol_status_e status = gui_store_apply(store, buf, len, out_header);
+	if (status == GUI_PROTOCOL_OK) {
+		gui_derive_update(store, out_header->tick);
+	}
+
+	return status;
+}
+
 bool gui_flight_stats(const gui_store_t* store, uint8_t slot, gui_flight_stats_t* out) {
 	(void)memset(out, 0, sizeof(*out));
 

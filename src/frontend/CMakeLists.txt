@@ -66,14 +66,30 @@ if (SIM_GUI_PLATFORM STREQUAL "Memory")
 	target_compile_definitions(airport_gui PRIVATE SIM_GUI_MEMORY)
 endif ()
 
-# Headless golden-image test: render a few frames and compare with the committed screenshot.
+# Headless golden images (Memory platform): the in-process scenario rendered at fixed points,
+# compared byte for byte with tests/gui/golden/ (SIM_GUI_UPDATE_GOLDEN=1 ctest -R gui_scene
+# rewrites them), and the end-to-end run of sim_feed over the socket against airport_gui.
 if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
-	set(SMOKE_PNG ${CMAKE_CURRENT_BINARY_DIR}/smoke.png)
-	add_test(NAME gui_render COMMAND airport_gui --frames 3 --screenshot ${SMOKE_PNG})
-	add_test(NAME gui_golden COMMAND ${CMAKE_COMMAND} -E compare_files ${SMOKE_PNG}
-		${CMAKE_SOURCE_DIR}/tests/gui/golden/smoke.png)
-	set_tests_properties(gui_render PROPERTIES FIXTURES_SETUP gui_smoke TIMEOUT ${SIM_TEST_TIMEOUT})
-	set_tests_properties(gui_golden PROPERTIES FIXTURES_REQUIRED gui_smoke)
+	set(GUI_GOLDEN_DIR ${CMAKE_SOURCE_DIR}/tests/gui/golden)
+	set(GUI_GOLDEN_SH ${CMAKE_SOURCE_DIR}/tests/gui/gui_golden.sh)
+	foreach (view 1 2 3 4 5)
+		add_test(NAME gui_scene_view${view} COMMAND bash ${GUI_GOLDEN_SH} $<TARGET_FILE:airport_gui>
+			${CMAKE_CURRENT_BINARY_DIR}/scene_view${view}.png ${GUI_GOLDEN_DIR}/scene_view${view}.png
+			--scene --at 12000 --view ${view})
+	endforeach ()
+	# A pinned passenger in the inspector (a missed FL218 passenger at the head of check-in 10)
+	add_test(NAME gui_scene_pin COMMAND bash ${GUI_GOLDEN_SH} $<TARGET_FILE:airport_gui>
+		${CMAKE_CURRENT_BINARY_DIR}/scene_pin.png ${GUI_GOLDEN_DIR}/scene_pin.png
+		--scene --at 12000 --view 2 --click 407,90)
+	# After the last datagram: the link is lost and the frame is frozen
+	add_test(NAME gui_scene_end COMMAND bash ${GUI_GOLDEN_SH} $<TARGET_FILE:airport_gui>
+		${CMAKE_CURRENT_BINARY_DIR}/scene_end.png ${GUI_GOLDEN_DIR}/scene_end.png
+		--scene --at 23500)
+	add_test(NAME gui_e2e COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gui/gui_e2e.sh
+		$<TARGET_FILE:airport_gui> $<TARGET_FILE:sim_feed> ${CMAKE_CURRENT_BINARY_DIR}/e2e
+		${GUI_GOLDEN_DIR}/scene_end.png)
+	set_tests_properties(gui_scene_view1 gui_scene_view2 gui_scene_view3 gui_scene_view4
+		gui_scene_view5 gui_scene_pin gui_scene_end gui_e2e PROPERTIES TIMEOUT ${SIM_TEST_TIMEOUT})
 endif ()
 
 # Art sheet: every sprite, floor and furniture piece of gui_draw.c on one canvas, saved as a PNG
@@ -146,11 +162,3 @@ if (SIM_GUI_PLATFORM STREQUAL "Memory")
 	target_compile_definitions(gui_view_harness PRIVATE SIM_GUI_MEMORY)
 endif ()
 
-# Headless smoke runs of the five views at the busy moment of the scenario (no golden image yet).
-if (SIM_GUI_PLATFORM STREQUAL "Memory" AND BUILD_TESTING)
-	foreach (view 1 2 3 4 5)
-		add_test(NAME gui_view_${view} COMMAND gui_view_harness
-			${CMAKE_CURRENT_BINARY_DIR}/view_${view}.png ${view} 12000)
-		set_tests_properties(gui_view_${view} PROPERTIES TIMEOUT ${SIM_TEST_TIMEOUT})
-	endforeach ()
-endif ()

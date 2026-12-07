@@ -50,6 +50,10 @@
 #define SCENARIO_LATE_FROM		62u		// minutes before departure
 #define SCENARIO_LATE_GAP		10u		// ticks between two latecomers
 
+// A flight is announced (FLIGHT_CREATED, FLIGHT_ASSIGNED) this long before its departure, well
+// inside the half tick range a receiver can tell ahead from past (protocol gap 9: ~273 minutes)
+#define SCENARIO_ANNOUNCE_MIN	240u
+
 _Static_assert(SIM_END_MS % SIM_SNAPSHOT_MS == 0u, "the last datagram is a snapshot");
 _Static_assert(SIM_QUIET_MS % SIM_STEP_MS == 0u, "the model freezes on a step");
 _Static_assert(SIM_LANE_MAX >= SIM_PAX_PER_FLIGHT, "a lane can hold a whole flight");
@@ -194,6 +198,22 @@ STATIC void scenario_put_moved(scenario_writer_t* w, uint8_t location, uint16_t 
 	e.location = location;
 	e.passenger_id = id;
 	scenario_put(w, &e);
+}
+
+/**
+ * @brief Whether a flight is due to be announced at a tick: SCENARIO_ANNOUNCE_MIN before its
+ * departure, or at once for a flight departing sooner.
+ *
+ * @param flight: the flight's slot
+ * @param tick: the scenario's tick
+ *
+ * @return true once the flight may be announced
+ */
+STATIC bool scenario_announced_at(uint32_t flight, tick_t tick) {
+	uint32_t departure = scenario_before(flight, 0u);
+	uint32_t ahead = SCENARIO_ANNOUNCE_MIN * SCENARIO_MIN;
+
+	return ((uint32_t)tick + ahead) >= departure;
 }
 
 /**
@@ -629,9 +649,10 @@ STATIC void scenario_step(sim_scenario_t* s, scenario_writer_t* w, uint32_t now,
 STATIC size_t scenario_update(sim_scenario_t* s, uint32_t step_ms, uint8_t* out, size_t cap) {
 	scenario_writer_t w = {out, cap, 0u, false};
 
-	if (step_ms == 0u) {
-		for (uint32_t flight = 0u; flight < (uint32_t)SIM_FLIGHTS; flight++) {
+	for (uint32_t flight = 0u; flight < (uint32_t)SIM_FLIGHTS; flight++) {
+		if ((s->announced[flight] == false) && (scenario_announced_at(flight, s->tick) == true)) {
 			scenario_put_flight(&w, flight);
+			s->announced[flight] = true;
 		}
 	}
 	if (step_ms <= SIM_QUIET_MS) {
@@ -667,7 +688,7 @@ STATIC size_t scenario_snapshot(sim_scenario_t* s, uint8_t* out, size_t cap) {
 	scenario_writer_t w = {out, cap, 0u, false};
 
 	for (uint32_t flight = 0u; flight < (uint32_t)SIM_FLIGHTS; flight++) {
-		if ((uint32_t)s->tick < scenario_before(flight, 0u)) {
+		if ((s->announced[flight] == true) && ((uint32_t)s->tick < scenario_before(flight, 0u))) {
 			scenario_put_flight(&w, flight);
 		}
 	}

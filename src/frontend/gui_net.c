@@ -16,6 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "gui_derive.h"
 #include "gui_net.h"
 
 
@@ -162,7 +163,7 @@ int32_t gui_net_poll(gui_net_t* net, gui_store_t* store, gui_link_t* link, uint3
 		}
 
 		gui_header_t header = {0};
-		if (gui_store_apply(store, net_buf, (size_t)n, &header) == GUI_PROTOCOL_OK) {
+		if (gui_derive_apply(store, net_buf, (size_t)n, &header) == GUI_PROTOCOL_OK) {
 			gui_link_packet(link, header.tick, net_from_sim(&from, from_len), now_ms);
 			accepted++;
 		}

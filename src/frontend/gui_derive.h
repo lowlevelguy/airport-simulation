@@ -176,6 +176,25 @@ void gui_flight_label(uint8_t flight_id, char* out);
 void gui_derive_update(gui_store_t* store, tick_t now);
 
 /**
+ * @brief Applies one datagram to the store (gui_store_apply()), evaluating the missed rule at the
+ * datagram's own tick: before an update, so that a passenger who crossed a deadline and is
+ * removed by that update is still counted missed, and after any packet.
+ *
+ * @param store: the store
+ * @param buf: the datagram
+ * @param len: its length
+ * @param out_header: its header, filled when the datagram is accepted
+ *
+ * @return GUI_PROTOCOL_OK when accepted, as gui_store_apply()
+ *
+ * @note Without it the rule only runs once per frame, and a frame that receives the deadline and
+ * the removal together would miss the passenger: the count would then depend on the frame rate.
+ * Not before a snapshot: after a gap the old state is stale and must not be judged at a late tick.
+ */
+gui_protocol_status_e gui_derive_apply(gui_store_t* store, const uint8_t* buf, size_t len,
+	gui_header_t* out_header);
+
+/**
  * @brief Counts of the flight holding a tag slot.
  *
  * @param store: the store
