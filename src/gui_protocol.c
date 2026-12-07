@@ -74,7 +74,8 @@ void gui_element_encode(uint8_t* out, const gui_element_t* element) {
 	} else if (element->type == GUI_ELEMENT_PASSENGER_MOVED) {
 		narrow = element->location;
 	} else if (element->type == GUI_ELEMENT_AIRCRAFT_MOVED) {
-		wide = element->aircraft_phase;
+		wide = (uint16_t)((uint16_t)element->aircraft_phase
+			| ((uint16_t)element->aircraft_duration_code << 8));
 	} else if (element->type == GUI_ELEMENT_CAPABILITY) {
 		narrow = 0u;
 		wide = element->capability_mask;
@@ -107,6 +108,7 @@ gui_protocol_status_e gui_element_decode(const uint8_t* in, gui_element_t* eleme
 	} else if (in[0] == GUI_ELEMENT_AIRCRAFT_MOVED) {
 		element->flight_id = in[1];
 		element->aircraft_phase = in[2];
+		element->aircraft_duration_code = in[3];
 	} else if (in[0] == GUI_ELEMENT_CAPABILITY) {
 		element->capability_mask = wide;
 	} else {

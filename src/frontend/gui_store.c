@@ -558,6 +558,8 @@ STATIC void store_aircraft_moved(gui_store_t* store, const gui_element_t* e, boo
 		.used = true,
 		.flight_id = e->flight_id,
 		.phase = e->aircraft_phase,
+		.duration_code = e->aircraft_duration_code,
+		.phase_start = store->tick,
 	};
 	if (snapshot == true) {
 		store_snap.aircraft_seen[ai] = true;

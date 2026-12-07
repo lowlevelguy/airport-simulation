@@ -60,14 +60,14 @@ void test_elements_encode_all_wire_fields(void) {
 
 	const gui_element_t aircraft = {
 		.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = 129u,
-		.aircraft_phase = GUI_AIRCRAFT_TAXI_IN,
+		.aircraft_phase = GUI_AIRCRAFT_TAXI_IN, .aircraft_duration_code = 150u,
 	};
 	const gui_element_t capability = {
 		.type = GUI_ELEMENT_CAPABILITY, .capability_mask = GUI_CAPABILITY_AIRCRAFT,
 	};
 
 	gui_element_encode(bytes, &aircraft);
-	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){4u, 129u, 2u, 0u}), bytes, sizeof(bytes));
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){4u, 129u, 2u, 150u}), bytes, sizeof(bytes));
 	gui_element_encode(bytes, &capability);
 	TEST_ASSERT_EQUAL_HEX8_ARRAY(((uint8_t[]){5u, 0u, 1u, 0u}), bytes, sizeof(bytes));
 }

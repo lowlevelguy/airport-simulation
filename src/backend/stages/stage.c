@@ -126,10 +126,12 @@ void lane_forward_flight(lane_t* lane, flight_t* flight) {
 	}
 }
 
-void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase) {
+void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase,
+		tick_t planned_ticks) {
 	assert(flight != NULL);
 
-	if (telemetry_aircraft_moved(flight, aircraft_phase) != TELEMETRY_STATUS_OK) {
+	if (telemetry_aircraft_moved(flight, aircraft_phase, planned_ticks)
+			!= TELEMETRY_STATUS_OK) {
 		LOG_ERROR("aircraft phase %u for flight %u not reported",
 			(unsigned)aircraft_phase, (unsigned)flight->id);
 	}
@@ -141,17 +143,28 @@ tick_t lane_serve(lane_t* lane) {
 }
 
 tick_t lane_serve_capped(lane_t* lane, float mean_ms, float cap_ms) {
+	const tick_t duration = lane_draw_duration(mean_ms, cap_ms);
+
+	lane_wait_service(lane, duration);
+	return duration;
+}
+
+tick_t lane_draw_duration(float mean_ms, float cap_ms) {
 	float service_ms = random_exp(mean_ms, cap_ms);
 	tick_t duration = SIMULATION_MS_TO_TICKS(service_ms);
+
 	if (duration == 0u) {
 		duration = 1u;
 	}
+	return duration;
+}
+
+void lane_wait_service(lane_t* lane, tick_t duration) {
 	clock_status_e status = clock_set_alarm(duration);
 	assert(status == CLOCK_STATUS_OK);
 	(void)status;
 	atomic_store_explicit(&lane->last_served_tick, clock_get_tick_count(),
 		memory_order_relaxed);
-	return duration;
 }
 
 void stage_init_lanes(lane_t* lanes, void* buffers, uint8_t lane_count, float mean_service_ms,

@@ -86,7 +86,7 @@ STATIC void* simulation_arrival_feeder(void* params) {
 			simulation_arrival_feeder_result = SIMULATION_STATUS_CLOCK_ERROR;
 			return NULL;
 		}
-		aircraft_stage_report(&simulation_arrivals[i], GUI_AIRCRAFT_APPROACH);
+		aircraft_stage_report(&simulation_arrivals[i], GUI_AIRCRAFT_APPROACH, 0u);
 		lane_forward_flight(&runway_landing_stage.lanes[0], &simulation_arrivals[i]);
 	}
 

@@ -54,17 +54,18 @@ static void runway_serve(lane_t* lane, tick_t* last_grant, bool* grant_recorded,
 		*last_grant = clock_get_tick_count();
 		*grant_recorded = true;
 
+		const tick_t service = lane_draw_duration(mean_ms, cap_ms);
 		aircraft_write_event(event_type, flight);
 		aircraft_stage_report(flight,
-			(event_type == EVENT_LOG_LANDING) ? GUI_AIRCRAFT_LANDING : GUI_AIRCRAFT_TAKEOFF);
-		const tick_t service = lane_serve_capped(lane, mean_ms, cap_ms);
+			(event_type == EVENT_LOG_LANDING) ? GUI_AIRCRAFT_LANDING : GUI_AIRCRAFT_TAKEOFF,
+			service);
+		lane_wait_service(lane, service);
 		LOG_DEBUG("runway granted flight %u occupancy %u ticks (%d)",
 			(unsigned)flight->id, (unsigned)service, (int)event_type);
 		if (next_lane != NULL) {
-			aircraft_stage_report(flight, GUI_AIRCRAFT_TAXI_IN);
 			lane_forward_flight(next_lane, flight);
 		} else {
-			aircraft_stage_report(flight, GUI_AIRCRAFT_REMOVED);
+			aircraft_stage_report(flight, GUI_AIRCRAFT_REMOVED, 0u);
 		}
 	}
 }

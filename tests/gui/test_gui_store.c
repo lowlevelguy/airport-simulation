@@ -60,10 +60,14 @@ static void add_remove(uint16_t id) {
 	add_location(GUI_LOCATION_REMOVED, id);
 }
 
-static void add_aircraft(uint8_t flight, uint8_t phase) {
+static void add_aircraft_code(uint8_t flight, uint8_t phase, uint8_t duration_code) {
 	gui_element_t e = {.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = flight,
-		.aircraft_phase = phase};
+		.aircraft_phase = phase, .aircraft_duration_code = duration_code};
 	add(&e);
+}
+
+static void add_aircraft(uint8_t flight, uint8_t phase) {
+	add_aircraft_code(flight, phase, 0u);
 }
 
 static void add_capability(uint16_t mask) {
@@ -810,11 +814,13 @@ static void test_dump_lists_flights_in_table_order_and_missed_marks(void) {
 
 static void test_aircraft_moved_sets_phase_and_creates_arrival_record(void) {
 	two_flights();
-	add_aircraft(7, GUI_AIRCRAFT_TAXI_OUT);
+	add_aircraft_code(7, GUI_AIRCRAFT_TAXI_OUT, 100u);
 	add_aircraft(129, GUI_AIRCRAFT_APPROACH);
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 20));
 
 	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, aircraft(7)->phase);
+	TEST_ASSERT_EQUAL_UINT8(100u, aircraft(7)->duration_code);
+	TEST_ASSERT_EQUAL_UINT16(20u, aircraft(7)->phase_start);
 	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_APPROACH, aircraft(129)->phase);
 	// An arrival aircraft is its own record, not a flight record.
 	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_flight(&store, 129));

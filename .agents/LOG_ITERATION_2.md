@@ -4,6 +4,19 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft planned durations on the wire (draw-before-wait split)
+
+`lane_serve_capped` split into `lane_draw_duration` + `lane_wait_service` (passenger servers
+keep the fused form through `lane_serve`), so taxi/runway servers draw first, report the phase
+with its planned duration, then wait it. The duration rides in the aircraft element's spare
+fourth byte as a code of 16 ticks each (0 = unknown): service phases (`LANDING`, `TAXI_IN`
+service, `PUSHBACK`, `TAXI_OUT`, `TAKEOFF`) are timed; queueing phases (`APPROACH`, `HOLD`)
+and dwells stay stepped because their waits are not knowable at phase entry — note `TAXI_IN`
+now starts at taxi service start, the queue wait remaining clamped at the runway exit.
+Telemetry quantizes and remembers codes for snapshots; the frontend store keeps code + phase
+start tick per aircraft record. Nothing in the backend needs the early draw — it exists only
+for honest frontend interpolation. App run and presets re-verified after the split (below).
+
 ## 2026-12-07 — arrival aircraft are removed at gate entry
 
 Correction on review: an arrival aircraft no longer stays `AT_STAND` after on-block. Like a

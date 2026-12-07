@@ -79,6 +79,14 @@ typedef enum {
 
 #define GUI_AIRCRAFT_PHASE_NONE	(0xFFu)
 
+/* Planned phase durations ride in the aircraft element's fourth byte as a code: the duration
+ * in ticks divided by this quantum, rounded up, so every service phase's draw fits (the
+ * largest cap is 3600 ticks). Code 0 means unknown (queueing phases and dwells are drawn
+ * stepped by the front end). The 8-simulated-second resolution is far below one frame at
+ * the usual speed factors. */
+#define GUI_AIRCRAFT_DURATION_TICKS_PER_CODE	(16u)
+#define GUI_AIRCRAFT_DURATION_UNKNOWN			(0u)
+
 typedef enum {
 	GUI_STAGE_CHECK_IN = 0,
 	GUI_STAGE_PASSPORT = 1,
@@ -104,6 +112,7 @@ typedef struct {
 	uint16_t passenger_id;
 	tick_t departure_tick;
 	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
 	uint16_t capability_mask;
 } gui_element_t;
 

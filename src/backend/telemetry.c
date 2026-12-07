@@ -41,12 +41,14 @@ typedef struct {
 	uint8_t group;
 	tick_t departure;
 	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
 } telemetry_flight_t;
 
 typedef struct {
 	bool used;
 	uint8_t id;
 	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
 } telemetry_aircraft_t;
 
 typedef struct {
@@ -271,6 +273,7 @@ static size_t telemetry_build_snapshot(void) {
 			.type = GUI_ELEMENT_AIRCRAFT_MOVED,
 			.flight_id = flights[i].id,
 			.aircraft_phase = flights[i].aircraft_phase,
+			.aircraft_duration_code = flights[i].aircraft_duration_code,
 		};
 	}
 	for (uint8_t i = 0u; i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX; i++) {
@@ -281,6 +284,7 @@ static size_t telemetry_build_snapshot(void) {
 			.type = GUI_ELEMENT_AIRCRAFT_MOVED,
 			.flight_id = aircraft_arrivals[i].id,
 			.aircraft_phase = aircraft_arrivals[i].aircraft_phase,
+			.aircraft_duration_code = aircraft_arrivals[i].aircraft_duration_code,
 		};
 	}
 
@@ -871,7 +875,8 @@ telemetry_status_e telemetry_passenger_removed(const passenger_t* passenger,
 	return status;
 }
 
-telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase) {
+telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase,
+		tick_t planned_ticks) {
 	if ((flight == NULL) || (aircraft_phase > (uint8_t)GUI_AIRCRAFT_REMOVED)) {
 		return TELEMETRY_STATUS_INVALID;
 	}
@@ -881,6 +886,13 @@ telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t airc
 	if (telemetry_initialised == false) {
 		pthread_mutex_unlock(&telemetry_mutex);
 		return TELEMETRY_STATUS_OK;
+	}
+
+	uint32_t duration_code = ((uint32_t)planned_ticks
+		+ (GUI_AIRCRAFT_DURATION_TICKS_PER_CODE - 1u))
+		/ GUI_AIRCRAFT_DURATION_TICKS_PER_CODE;
+	if (duration_code > (uint32_t)UINT8_MAX) {
+		duration_code = (uint32_t)UINT8_MAX;
 	}
 
 	if (flight->id >= FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET) {
@@ -906,6 +918,7 @@ telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t airc
 					.used = true,
 					.id = flight->id,
 					.aircraft_phase = aircraft_phase,
+					.aircraft_duration_code = (uint8_t)duration_code,
 				};
 			}
 		}
@@ -914,6 +927,7 @@ telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t airc
 
 		if (index >= 0) {
 			flights[index].aircraft_phase = aircraft_phase;
+			flights[index].aircraft_duration_code = (uint8_t)duration_code;
 		}
 	}
 
@@ -921,6 +935,7 @@ telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t airc
 		.type = GUI_ELEMENT_AIRCRAFT_MOVED,
 		.flight_id = flight->id,
 		.aircraft_phase = aircraft_phase,
+		.aircraft_duration_code = (uint8_t)duration_code,
 	};
 	telemetry_enqueue_locked(&element);
 	pthread_mutex_unlock(&telemetry_mutex);

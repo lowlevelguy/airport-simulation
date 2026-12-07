@@ -89,11 +89,14 @@ telemetry_status_e telemetry_passenger_removed(const passenger_t* passenger,
  *
  * @param flight: flight whose aircraft changed phase (departure or arrival record)
  * @param aircraft_phase: a gui_aircraft_phase_e value
+ * @param planned_ticks: planned duration of the phase in ticks, or 0 when unknown; quantised
+ * to the wire duration code (GUI_AIRCRAFT_DURATION_TICKS_PER_CODE ticks per code)
  *
- * @note The phase is remembered for snapshots. A no-op returning OK before telemetry_init(),
- * like the other observers.
+ * @note The phase and its duration code are remembered for snapshots. A no-op returning OK
+ * before telemetry_init(), like the other observers.
  */
-telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase);
+telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase,
+		tick_t planned_ticks);
 
 /**
  * @brief Logs a telemetry failure and aborts when an observation was not recorded.

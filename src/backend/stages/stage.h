@@ -137,16 +137,33 @@ tick_t lane_serve(lane_t* lane);
 tick_t lane_serve_capped(lane_t* lane, float mean_ms, float cap_ms);
 
 /**
+ * @brief Draws a service duration in ticks from the exponential distribution, without waiting
+ * it out. Split from the wait so an aircraft stage can report the planned duration with the
+ * phase change that starts the service (the frontend interpolates motion from it).
+ *
+ * @return the drawn duration in ticks, at least 1
+ */
+tick_t lane_draw_duration(float mean_ms, float cap_ms);
+
+/**
+ * @brief Waits out a previously drawn service @p duration on @p lane and stamps the lane.
+ */
+void lane_wait_service(lane_t* lane, tick_t duration);
+
+/**
  * @brief Reports an aircraft phase change to telemetry (wire only; the CSV row is written
  * separately by the aircraft stage that changes phase).
  *
  * @param flight: flight whose aircraft changed phase
  * @param aircraft_phase: a gui_aircraft_phase_e value
+ * @param planned_ticks: planned duration of the phase in ticks, or 0 when unknown (queueing
+ * phases and dwells, which the front end draws stepped)
  *
  * @note Display-only: a telemetry failure is logged and otherwise ignored, never fatal to the
  * simulation (contrast telemetry_require_ok for passenger observations).
  */
-void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase);
+void aircraft_stage_report(const flight_t* flight, uint8_t aircraft_phase,
+		tick_t planned_ticks);
 
 /**
  * @brief Initialises lane synchronisation, queues and mean service durations.

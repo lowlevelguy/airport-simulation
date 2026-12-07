@@ -132,7 +132,7 @@ static void test_each_element_type_round_trips(void) {
 		{.type = GUI_ELEMENT_FLIGHT_ASSIGNED, .flight_id = 200, .check_in_group = 3, .gate = 1},
 		{.type = GUI_ELEMENT_PASSENGER_CREATED, .flight_id = 3, .passenger_id = 40000},
 		{.type = GUI_ELEMENT_PASSENGER_MOVED, .location = GUI_LOCATION(4, 15), .passenger_id = 1},
-		{.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = 201, .aircraft_phase = GUI_AIRCRAFT_TAXI_IN},
+		{.type = GUI_ELEMENT_AIRCRAFT_MOVED, .flight_id = 201, .aircraft_phase = GUI_AIRCRAFT_TAXI_IN, .aircraft_duration_code = 150},
 		{.type = GUI_ELEMENT_CAPABILITY, .capability_mask = GUI_CAPABILITY_AIRCRAFT},
 	};
 

@@ -60,6 +60,8 @@ typedef struct {
 	bool used;
 	uint8_t flight_id;			// wire flight_id (departure or arrival range)
 	uint8_t phase;				// a gui_aircraft_phase_e value
+	uint8_t duration_code;		// planned phase duration / GUI_AIRCRAFT_DURATION_TICKS_PER_CODE; 0 = unknown
+	tick_t phase_start;			// tick of the packet that reported the current phase
 } gui_aircraft_t;
 
 typedef struct {

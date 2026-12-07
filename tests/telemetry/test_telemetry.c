@@ -128,7 +128,7 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
 		telemetry_passenger_moved(&passenger, GUI_STAGE_CHECK_IN, 3u));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
-		telemetry_aircraft_moved(&flight, GUI_AIRCRAFT_TAXI_OUT));
+		telemetry_aircraft_moved(&flight, GUI_AIRCRAFT_TAXI_OUT, 1600u));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_start());
 
 	ssize_t received = telemetry_test_receive(packet, sizeof(packet));
@@ -150,6 +150,8 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_AIRCRAFT_MOVED, element.type);
 	TEST_ASSERT_EQUAL_UINT8(flight.id, element.flight_id);
 	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, element.aircraft_phase);
+	// 1600 planned ticks at 16 ticks per code.
+	TEST_ASSERT_EQUAL_UINT8(100u, element.aircraft_duration_code);
 
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
 		telemetry_passenger_removed(&passenger, EVENT_LOG_BOARDED));

@@ -360,21 +360,30 @@ The interface this track publishes, frozen at step 1 and unchanged since:
 - **Wire:** aircraft phases are also reported to the GUI since §10 below; the arrival-
   passenger consumer is unaffected (it pops the internal FIFO, not the wire).
 
-## 10. Aircraft wire protocol (tier 1: phases, no timings)
+## 10. Aircraft wire protocol (phases with planned durations for service phases)
 
 Designed against two constraints at once: every wire phase is a real backend state, and every
 phase is something the frontend actually draws (frontend-plan §5.3 rule 12, §6.3; airfield
 mock-up). One new element type reuses the existing update/snapshot machinery end to end:
 
-- `GUI_ELEMENT_AIRCRAFT_MOVED` (4), encoded `[4, flight_id, phase, 0]`, phase from
-  `gui_aircraft_phase_e` in `gui_protocol.h`.
+- `GUI_ELEMENT_AIRCRAFT_MOVED` (4), encoded `[4, flight_id, phase, duration_code]`, phase from
+  `gui_aircraft_phase_e` in `gui_protocol.h`. The duration code is the phase's planned duration
+  in ticks divided by 16, rounded up (0 = unknown); every service cap fits (largest is 3600
+  ticks = code 225). Service phases (`LANDING`, `TAXI_IN`, `PUSHBACK`, `TAXI_OUT`, `TAKEOFF`)
+  carry their drawn duration; queueing phases and dwells carry 0 and are drawn stepped —
+  their waits are not knowable when the phase starts. Servers therefore draw before they wait
+  (`lane_draw_duration` / `lane_wait_service` in `stage.[ch]`, split from `lane_serve_capped`;
+  passenger servers keep the fused form). The frontend store keeps the code and the packet
+  tick that reported the phase as the record's start; a snapshot restarts that start tick at
+  the snapshot tick, which only affects interpolation cosmetics for a late joiner.
 - `GUI_ELEMENT_CAPABILITY` (5), encoded `[5, 0, mask_lo, mask_hi]`, first element of every
   snapshot, bit 0 = `GUI_CAPABILITY_AIRCRAFT`. Its absence (older back end, or the synthetic
   feed) leaves the frontend's scenery/disabled behaviour untouched. Snapshot capacity grows
   248 → 261 elements (capability + aircraft per flight/arrival), and telemetry's packet
   buffer is sized by the snapshot macro, not the update batch.
-- Telemetry remembers the current phase per live departure flight slot and per arrival id
-  (8-entry table), so snapshots reconstruct aircraft state exactly like passenger state.
+- Telemetry remembers the current phase and duration code per live departure flight slot and
+  per arrival id (8-entry table), so snapshots reconstruct aircraft state exactly like
+  passenger state.
   Departure flights start at `AT_STAND` (queued by `telemetry_flight_created`); emission is
   display-only — failures are logged and ignored, never fatal (AC-SAD-08's rule, extended to
   the wire). The frontend store keeps a separate aircraft record per flight id (16 records),
@@ -387,7 +396,7 @@ Mapping (backend state → phase → drawn):
 | Arrival feeder waiting (scheduled) | — (not reported) | — |
 | Arrival in landing-runway FIFO | `APPROACH` | Approach strip, queued for the runway |
 | Landing occupancy | `LANDING` | On the runway; `RWY BUSY` |
-| Taxi-in FIFO + service | `TAXI_IN` | Taxilane/connector |
+| Taxi-in FIFO wait (still `LANDING`, clamped at runway exit) then service | `TAXI_IN` (from service start, timed) | Taxilane/connector |
 | On-block (arrival enters the gate) | `REMOVED` | Record ends, like a boarded passenger leaving the terminal: the arrival aircraft has no departure leg to wait for |
 | Departure gate dwell | `AT_STAND` | At the stand |
 | Pushback segment of taxi-out | `PUSHBACK` | Stand state word `PUSH` |
@@ -398,12 +407,8 @@ Mapping (backend state → phase → drawn):
 
 Pushback became a real backend segment for this mapping: at T the taxi-out server draws a
 pushback duration (§4), waits it, then draws the taxi duration — the CSV `taxi_out` row is
-now written at the taxi segment start, not at pushback start. Tier 1 carries no planned
-durations, so the frontend uses its designed stepped mode: durations are drawn inside the
-servers after phase entry, and a 4-byte element cannot also carry flight id + phase + a
-16-bit duration honestly. Interpolated timing (`AIRCRAFT_TIMING`) is a later backend
-restructure (draw-before-wait in the servers), not a wire tweak — and nothing in the backend
-needs it: the draw-before-wait order exists only so the frontend can interpolate motion
-honestly instead of using stepped mode. An arrival aircraft is removed the moment it enters
+now written at the taxi segment start, not at pushback start. Nothing in the backend needs
+durations drawn before phase entry; that order exists only so the frontend can interpolate
+motion honestly instead of using stepped mode for queueing phases. An arrival aircraft is removed the moment it enters
 the gate (on-block publish), exactly as a boarded passenger is removed from the terminal: it
 has no departure leg to wait for, and its passengers deplane from the gate thereafter.
