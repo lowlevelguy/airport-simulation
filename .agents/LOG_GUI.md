@@ -7,6 +7,30 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-07 — Plans reconciled with the protocol
+
+Documentation only. `plan.md` section 7 and `frontend-plan.md` section 6 still described the old
+design (hello and handshake, full-state messages, service-start events with a duration, an aircraft
+record contract); they now follow the protocol decisions of section 6 of the broad plan.
+
+- **Front-end model:** built from update and snapshot packets; flight state, `N`, the counts and
+  every discrete event (stage exit and entry, boarding, miss) are **derived by the front end**.
+  Counts are therefore "since the front end connected".
+- **Simulation speed is estimated** from packet ticks against the front end's clock; the protocol
+  does not carry it. The service progress bar is always the indeterminate busy pulse, because
+  durations are not on the wire.
+- **Aircraft** are proposed as a location per aircraft (ID = flight ID, no rotation, runway
+  occupancy and strips derived), not records with durations. Capability bits become a snapshot
+  state variable, treated as clear until received. Neither is on the wire yet.
+- **Settled in the broad plan's open items:** no transit location (the front end animates the walk,
+  the back end subtracts it from service time); message list settled except aircraft and arrivals.
+- **Checked:** GUI build on the Memory platform and all 14 tests pass after merging the `src/frontend`
+  rename; `gui_checks.py` passes.
+- **Still missing:** the front end itself (only the scaffold exists: backend, layout, palette,
+  golden smoke test). The prompt for an implementing agent was written but not run on this branch.
+
+---
+
 ## 2026-12-06 — Protocol elements
 
 Decided with the user and implemented in `src/gui_protocol.*` (`gui_element_encode/decode`).

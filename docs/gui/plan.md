@@ -123,16 +123,16 @@ The back end pushes, and the protocol flows in that direction only: there is no 
 
 **Back-end side.** The simulation threads push updates into an overwriting ring buffer without blocking, so the timing of the simulation never depends on the front end. One sender thread drains the ring onto the socket. If the front end stalls and the ring fills, the oldest entries are overwritten. The front end only *counts* the gap (from `seq`, a statistic); it does not change how it behaves. The next snapshot replaces the stored state and corrects any loss or drift.
 
-Control messages (pause, speed change) are not part of the first version. The protocol can carry them later in the front-end-to-back-end direction.
+Control messages (pause, speed change) are not part of the first version. They would need a separate channel later, because this protocol flows in one direction only.
 
 ## 7. Telemetry thread and observation interface
 
 **Telemetry thread (back-end side).** It owns the socket and everything on the back end's side of section 6:
 
-- accepting the front end's connection and reading its hello;
-- draining the ring buffer onto the socket;
-- building and sending the full state, on connect, after an overflow and periodically;
-- sending the heartbeat on its own real-time timer.
+- creating the datagram socket and sending to the front end's socket path, non-blocking and ignoring every send error (no front end listening is a normal state);
+- draining the ring buffer into update packets;
+- building a snapshot from the global state object about once per second, which also repairs anything lost to an overflow;
+- sending the heartbeat on its own real-time timer, skipped when another packet went out within the period.
 
 It is one thread (proposed), waiting on the ring with a timeout equal to the heartbeat period, so a single wait covers both the events and the heartbeat. It only reads simulation state and never blocks a simulation thread.
 
@@ -142,10 +142,10 @@ It is one thread (proposed), waiting on the ring with a timeout equal to the hea
 
 Front-end design choices (graphics library, sprite sourcing and custom-asset rules, `640 x 360` exact layout, `60 FPS` target, and `80x` animation behaviour) are now settled in [the frontend plan](frontend-plan.md). Remaining open items on the back-end/protocol side and shared semantics:
 
-- **Inter-stage transitions (back-end semantics):** whether the back end keeps instantaneous stage transitions (SDD-02) or adds a simulated delay. On the front end, [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed) keeps logical state authoritative while showing brief non-blocking walkway couriers and `180 ms` exit pops.
+- **Inter-stage transitions (settled):** the back end keeps instantaneous stage transitions (SDD-02) and the protocol has no transit location; the front end animates the walk, and the back end subtracts the walk time from the service time. On the front end, [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed) keeps logical state authoritative while showing brief non-blocking walkway couriers and `180 ms` exit pops.
 - **Plane traffic and arrivals model** (back-end semantics, *proposed* in [the frontend plan §6.3](frontend-plan.md#63-plane-traffic-and-arrivals-what-the-back-end-would-report)): shared or separate passport booths, whether an airframe arrives and then departs, the runway policy (one shared runway assumed) and the number of active arriving flights (4 assumed).
-- **Message and event list:** the header layout, the message types, the state-change events and the layout of the full state are still to be defined.
-- **Overflow policy details:** the ring buffer size, and the periods of the heartbeat and the full state.
+- **Message list (settled, section 6.1):** the header and the flight and passenger elements. Still to be defined: the aircraft and arrival elements and the capability bits.
+- **Overflow policy details:** the ring buffer size, and the periods of the heartbeat (proposed 100 ms) and the snapshot (proposed about one second).
 - **Missed and sent-back passengers:** exact back-end send-back rule depends on iteration 1; front-end missed-passenger pop/counter behaviour is specified in [the frontend plan §5.2](frontend-plan.md#52-honest-animation-at-80x-simulation-speed).
 - **Controls** such as pause or speed change: not in the first version (read-only local inspection controls are defined in [the frontend plan §5.1](frontend-plan.md#51-read-only-controls)).
 - **Risk: art takes longer than expected.** Mitigation: the rectangles prototype keeps the pipeline testable, and custom assets are limited to the nine airport-specific groups listed in [the frontend plan §3.3](frontend-plan.md#33-missing-sprites--style-matching-design-rules).
