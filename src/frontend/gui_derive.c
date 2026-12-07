@@ -91,6 +91,26 @@ STATIC int32_t derive_flow_index(const gui_flow_t* flow, int32_t back) {
 	return (flow->head + flow->count - 1 - back + GUI_FLOW_SAMPLES) % GUI_FLOW_SAMPLES;
 }
 
+/**
+ * @brief Fills a banner from its rule and the flight it announces.
+ *
+ * @param e: the banner
+ * @param rule: the deadline rule
+ * @param slot: tag slot of the flight
+ * @param f: the flight
+ */
+STATIC void derive_banner_fill(gui_banner_event_t* e, const derive_banner_rule_t* rule,
+	uint8_t slot, const gui_flight_t* f) {
+	char label[6];
+
+	gui_flight_label(f->id, label);
+	e->kind = rule->kind;
+	e->slot = slot;
+	e->alert = rule->alert;
+	(void)snprintf(e->text, sizeof(e->text), "%s %s", label, rule->text);
+	e->flight_id = f->id;
+}
+
 
 /* Public functions ----------------------------------------------------------*/
 int32_t gui_tick_diff(tick_t a, tick_t b) {
@@ -406,24 +426,46 @@ int32_t gui_derive_banners(const gui_store_t* store, tick_t prev, tick_t now,
 		const gui_flight_t* f = &store->flights[fi];
 		int32_t d_prev = gui_tick_diff(f->departure, prev);
 		int32_t d_now = gui_tick_diff(f->departure, now);
-		char label[6];
-		gui_flight_label(f->id, label);
 
 		for (int32_t r = 0; r < DERIVE_BANNER_COUNT; r++) {
 			const derive_banner_rule_t* rule = &derive_banner_rules[r];
 			if ((d_prev <= rule->ticks) || (rule->ticks < d_now) || (written >= max)) {
 				continue;
 			}
-			gui_banner_event_t* e = &out[written];
-			e->kind = rule->kind;
-			e->slot = slot;
-			e->alert = rule->alert;
-			(void)snprintf(e->text, sizeof(e->text), "%s %s", label, rule->text);
+			derive_banner_fill(&out[written], rule, slot, f);
 			written++;
 		}
 	}
 
 	return written;
+}
+
+bool gui_derive_latest_banner(const gui_store_t* store, tick_t now, gui_banner_event_t* out) {
+	bool found = false;
+	int32_t best_age = 0;			// ticks since the latest crossing found
+
+	for (uint8_t slot = 0; slot < (uint8_t)GUI_FLIGHTS; slot++) {
+		int32_t fi = gui_store_flight_at_gate(store, slot);
+		if (fi < 0) {
+			continue;
+		}
+		const gui_flight_t* f = &store->flights[fi];
+		int32_t d_now = gui_tick_diff(f->departure, now);
+
+		// Rules in time order: a later one of the flight is a more recent crossing
+		for (int32_t r = 0; r < DERIVE_BANNER_COUNT; r++) {
+			const derive_banner_rule_t* rule = &derive_banner_rules[r];
+			int32_t age = rule->ticks - d_now;
+			if ((age < 0) || ((found == true) && (age > best_age))) {
+				continue;			// not crossed yet, or older than the one found
+			}
+			derive_banner_fill(out, rule, slot, f);
+			best_age = age;
+			found = true;
+		}
+	}
+
+	return found;
 }
 
 void gui_banners_init(gui_banners_t* banners) {
@@ -440,6 +482,59 @@ void gui_banners_push(gui_banners_t* banners, const gui_banner_event_t* event) {
 
 	banners->ring[(banners->head + banners->count) % GUI_MAX_BANNERS] = *event;
 	banners->count++;
+}
+
+bool gui_banner_current(const gui_store_t* store, const gui_banner_event_t* event, tick_t now) {
+	int32_t fi = gui_store_flight_at_gate(store, event->slot);
+	if ((event->slot >= (uint8_t)GUI_FLIGHTS) || (fi < 0)
+		|| (store->flights[fi].id != event->flight_id)) {
+		return false;			// gone, or its slot holds another flight now
+	}
+
+	gui_flight_state_e announced = GUI_FLIGHT_CLOSED;
+	switch (event->kind) {
+	case GUI_BANNER_CHECKIN_OPEN:
+	case GUI_BANNER_CHECKIN_WARN:
+		announced = GUI_FLIGHT_CHECKIN;
+		break;
+	case GUI_BANNER_CHECKIN_CLOSED:
+		announced = GUI_FLIGHT_GATE;
+		break;
+	case GUI_BANNER_BOARD_OPEN:
+	case GUI_BANNER_GATE_WARN:
+		announced = GUI_FLIGHT_BOARD;
+		break;
+	case GUI_BANNER_GATE_CLOSED:
+	default:
+		announced = GUI_FLIGHT_CLOSED;
+		break;
+	}
+
+	return gui_flight_state(store->flights[fi].departure, now) == announced;
+}
+
+int32_t gui_banners_prune(gui_banners_t* banners, const gui_store_t* store, tick_t now) {
+	int32_t kept = 0;
+	int32_t dropped = 0;
+
+	// Compacts the ring in place, oldest first: a kept banner never moves past an unread one
+	for (int32_t i = 0; i < banners->count; i++) {
+		const gui_banner_event_t* e = &banners->ring[(banners->head + i) % GUI_MAX_BANNERS];
+		if (gui_banner_current(store, e, now) == false) {
+			if (i == 0) {
+				banners->shown_ms = 0;	// the shown one: the next one starts afresh
+			}
+			dropped++;
+			continue;
+		}
+		if (dropped > 0) {
+			banners->ring[(banners->head + kept) % GUI_MAX_BANNERS] = *e;
+		}
+		kept++;
+	}
+	banners->count = kept;
+
+	return dropped;
 }
 
 void gui_banners_update(gui_banners_t* banners, uint32_t dt_ms) {

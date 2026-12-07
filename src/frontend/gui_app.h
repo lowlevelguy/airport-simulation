@@ -64,6 +64,11 @@ typedef struct {
 	gui_hit_t pin;
 	bool show_lane_ids;			// G
 	bool show_help;				// H
+
+	// Banners are derived only forward of the latest displayed tick, so that a displayed tick
+	// moved back (a stalled or lost link freezes at the last received tick) cannot fire one twice
+	bool have_banner_tick;
+	tick_t banner_tick;			// high-water mark of the displayed tick
 } gui_app_t;
 
 
@@ -91,6 +96,22 @@ void gui_app_set_view(gui_app_t* app, gui_view_e view);
  * @param app: the state
  */
 void gui_app_input(gui_app_t* app);
+
+/**
+ * @brief The Esc key: closes the help; else clears the selection (the pinned inspector and the
+ * flight highlight); else returns to the Global Map (docs/gui/frontend-plan.md, section 5.1).
+ *
+ * @param app: the state
+ */
+void gui_app_escape(gui_app_t* app);
+
+/**
+ * @brief The Tab key: clears the selection (the pinned inspector and the flight highlight) when
+ * there is one; else cycles views 1-5 (docs/gui/frontend-plan.md, section 5.1).
+ *
+ * @param app: the state
+ */
+void gui_app_tab(gui_app_t* app);
 
 /**
  * @brief Acts on a click at a canvas point, against the hit boxes of the last drawn frame: a tab

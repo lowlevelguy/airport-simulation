@@ -73,8 +73,8 @@ STATIC void gate_header_text(const gui_app_t* app, int32_t fi, char* text, gui_c
 
 /**
  * @brief Draws the fixed part of a gate bay: divider, apron window (jetway, gate label, and the
- * aircraft nose while boarding), header, podium with its scan LED, the darker queue floor, the
- * rope, and the lane hit boxes.
+ * aircraft nose while a flight holds the gate), header, podium with its scan LED, the darker
+ * queue floor, the rope, and the lane hit boxes.
  *
  * @param app: the state
  * @param k: gate 0..3 (also the tag slot)
@@ -91,9 +91,8 @@ STATIC void gate_bay(gui_app_t* app, int32_t k) {
 		gui_view_tiles((k * GUI_BAY_PITCH_TILES) + GUI_BAY_TILES, 0, 1, 19, GUI_SLATE_D);
 	}
 
-	// Apron window: scenery, except the nose, shown while the flight is boarding
-	if ((fi >= 0) && (gui_flight_state(store->flights[fi].departure, app->now)
-		== GUI_FLIGHT_BOARD)) {
+	// Apron window: scenery; the aircraft is parked while a flight holds the gate (as on the map)
+	if (fi >= 0) {
 		gui_draw_plane_nose(x0 + 40, gui_view_ty(0) + 8, (uint8_t)k);
 	}
 	gui_draw_jetway(x0 + 4, gui_view_ty(0) + 20, 32, 8);

@@ -201,17 +201,6 @@ void gui_view_header(int32_t x, int32_t y, int32_t w, uint8_t slot, const char* 
 	}
 }
 
-int32_t gui_view_flight_of_group(const gui_store_t* store, uint8_t group) {
-	for (int32_t i = 0; i < GUI_STORE_FLIGHTS; i++) {
-		const gui_flight_t* f = &store->flights[i];
-		if ((f->used == true) && (f->assigned == true) && (f->group == group)) {
-			return i;
-		}
-	}
-
-	return -1;
-}
-
 void gui_view_lane_id(const gui_app_t* app, int32_t x, int32_t y, char letter, int32_t number) {
 	char text[8];
 

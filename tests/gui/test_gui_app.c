@@ -156,6 +156,110 @@ static void test_escape_closes_help_then_unpins_then_returns_to_map(void) {
 	TEST_ASSERT_EQUAL(GUI_VIEW_MAP, app.view);
 }
 
+static void test_escape_clears_the_highlight_with_the_pin(void) {
+	gui_app_set_view(&app, GUI_VIEW_GATE);
+	app.highlight = 0x05;
+
+	// A highlight alone is a selection: cleared before the view changes
+	press(GFX_KEY_ESCAPE);
+	TEST_ASSERT_EQUAL_UINT8(0x00, app.highlight);
+	TEST_ASSERT_EQUAL(GUI_VIEW_GATE, app.view);
+
+	// Pin and highlight go together
+	app.pin_valid = true;
+	app.highlight = 0x02;
+	gui_app_escape(&app);
+	TEST_ASSERT_FALSE(app.pin_valid);
+	TEST_ASSERT_EQUAL_UINT8(0x00, app.highlight);
+	TEST_ASSERT_EQUAL(GUI_VIEW_GATE, app.view);
+
+	gui_app_escape(&app);
+	TEST_ASSERT_EQUAL(GUI_VIEW_MAP, app.view);
+}
+
+static void test_tab_clears_the_selection_first(void) {
+	gui_app_set_view(&app, GUI_VIEW_PASSPORT);
+	app.pin_valid = true;
+	app.highlight = 0x08;
+
+	press(GFX_KEY_TAB);
+	TEST_ASSERT_FALSE(app.pin_valid);
+	TEST_ASSERT_EQUAL_UINT8(0x00, app.highlight);
+	TEST_ASSERT_EQUAL(GUI_VIEW_PASSPORT, app.view);
+
+	press(GFX_KEY_TAB);
+	TEST_ASSERT_EQUAL(GUI_VIEW_SECURITY, app.view);
+
+	// A pin alone, then a highlight alone
+	app.pin_valid = true;
+	gui_app_tab(&app);
+	TEST_ASSERT_FALSE(app.pin_valid);
+	TEST_ASSERT_EQUAL(GUI_VIEW_SECURITY, app.view);
+	app.highlight = 0x01;
+	gui_app_tab(&app);
+	TEST_ASSERT_EQUAL_UINT8(0x00, app.highlight);
+	TEST_ASSERT_EQUAL(GUI_VIEW_SECURITY, app.view);
+	gui_app_tab(&app);
+	TEST_ASSERT_EQUAL(GUI_VIEW_GATE, app.view);
+}
+
+/**
+ * @brief Shows a displayed tick: a packet of that tick and a frame at the same real time.
+ *
+ * @param tick: the tick
+ * @param ms: real time
+ */
+static void frame_at(tick_t tick, uint32_t ms) {
+	gui_link_packet(&app.link, tick, false, ms);
+	gui_app_update(&app, ms, 0);		// no real time passes: the banner is never retired
+}
+
+static void test_banner_fires_once_when_the_tick_moves_back(void) {
+	// Flight 7 (gate 2) closes check-in at tick 140
+	gui_flight_t* f = &app.store.flights[0];
+	f->used = true;
+	f->id = 7;
+	f->departure = (tick_t)(140 + GUI_T_CHECKIN_CLOSE);
+	f->assigned = true;
+	f->group = 1;
+	f->gate = 2;
+
+	frame_at(100, 0);
+	TEST_ASSERT_EQUAL_INT32(0, app.banners.count);
+
+	frame_at(150, 10);					// crosses the deadline
+	TEST_ASSERT_EQUAL_INT32(1, app.banners.count);
+	TEST_ASSERT_EQUAL_STRING("FL007 CHECK-IN CLOSED", gui_banners_current(&app.banners)->text);
+
+	frame_at(120, 20);					// moved back: still shown, not dropped
+	TEST_ASSERT_EQUAL_UINT16(120, app.now);
+	TEST_ASSERT_EQUAL_INT32(1, app.banners.count);
+
+	frame_at(160, 30);					// forward again across the deadline: not fired twice
+	TEST_ASSERT_EQUAL_UINT16(160, app.now);
+	TEST_ASSERT_EQUAL_INT32(1, app.banners.count);
+	TEST_ASSERT_EQUAL_STRING("FL007 CHECK-IN CLOSED", gui_banners_current(&app.banners)->text);
+}
+
+static void test_banner_dropped_once_its_event_has_passed(void) {
+	// Flight 7 (gate 2) closes check-in at tick 140 and opens boarding 20 minutes later
+	gui_flight_t* f = &app.store.flights[0];
+	f->used = true;
+	f->id = 7;
+	f->departure = (tick_t)(140 + GUI_T_CHECKIN_CLOSE);
+	f->assigned = true;
+	f->gate = 2;
+
+	frame_at(130, 0);
+	frame_at(150, 10);
+	TEST_ASSERT_EQUAL_INT32(1, app.banners.count);
+
+	// Boarding has opened: "CHECK-IN CLOSED" has passed and goes, before its time is up
+	frame_at((tick_t)(140 + GUI_T_CHECKIN_CLOSE - GUI_T_BOARD_OPEN), 20);
+	TEST_ASSERT_EQUAL_INT32(0, app.banners.count);
+	TEST_ASSERT_NULL(gui_banners_current(&app.banners));
+}
+
 static void test_click_tab_and_building_open_views(void) {
 	gui_hits_add(&app.hits, 130, 5, 40, 22, GUI_HIT_TAB, GUI_VIEW_CHECKIN);
 	gui_hits_add(&app.hits, 240, 64, 80, 240, GUI_HIT_BUILDING, GUI_VIEW_SECURITY);
@@ -321,6 +425,10 @@ int main(void) {
 	RUN_TEST(test_view_keys_and_tab);
 	RUN_TEST(test_function_keys_toggle_highlight_and_flags);
 	RUN_TEST(test_escape_closes_help_then_unpins_then_returns_to_map);
+	RUN_TEST(test_escape_clears_the_highlight_with_the_pin);
+	RUN_TEST(test_tab_clears_the_selection_first);
+	RUN_TEST(test_banner_fires_once_when_the_tick_moves_back);
+	RUN_TEST(test_banner_dropped_once_its_event_has_passed);
 	RUN_TEST(test_click_tab_and_building_open_views);
 	RUN_TEST(test_click_card_toggles_its_highlight_bit);
 	RUN_TEST(test_click_pins_and_unpins);

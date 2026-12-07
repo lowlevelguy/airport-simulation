@@ -80,24 +80,66 @@ STATIC void app_chevrons(gui_app_t* app) {
 }
 
 /**
- * @brief Queues the deadline banners crossed since the previous frame, after retiring the shown
- * one if its time is up.
+ * @brief Retires the shown banner if its time is up, queues the deadline banners crossed since
+ * the high-water mark of the displayed tick, and drops the queued ones whose event has passed.
  *
  * @param app: the state
+ *
+ * @details Banners are derived only when the displayed tick moves past the high-water mark, which
+ * then follows it: a tick moved back (the frozen tick of a stalled or lost link) and played
+ * forward again crosses nothing twice. A step back of a minute or more is a resynchronisation
+ * (a sender restart), not a rewind: the mark moves back to it. Banners are judged current at the
+ * mark too, so that a rewind does not drop one that has just fired.
  */
 STATIC void app_banners(gui_app_t* app) {
 	gui_banner_event_t events[GUI_MAX_BANNERS];
 
 	gui_banners_update(&app->banners, app->dt_ms);
-	if (app->have_prev == false) {
-		return;
+	if (app->link.seen == false) {
+		return;					// no displayed tick yet
 	}
 
-	int32_t n = gui_derive_banners(&app->store, app->prev_now, app->now, events,
-		GUI_MAX_BANNERS);
-	for (int32_t i = 0; i < n; i++) {
-		gui_banners_push(&app->banners, &events[i]);
+	if (app->have_banner_tick == false) {
+		app->banner_tick = app->now;
+		app->have_banner_tick = true;
 	}
+
+	int32_t step = gui_tick_diff(app->now, app->banner_tick);
+	if (step > 0) {
+		int32_t n = gui_derive_banners(&app->store, app->banner_tick, app->now, events,
+			GUI_MAX_BANNERS);
+		for (int32_t i = 0; i < n; i++) {
+			gui_banners_push(&app->banners, &events[i]);
+		}
+		app->banner_tick = app->now;
+	} else if (step <= -GUI_TICKS_PER_MIN) {
+		app->banner_tick = app->now;
+	} else {
+		// a rewind, or the same tick: nothing new is crossed
+	}
+
+	(void)gui_banners_prune(&app->banners, &app->store, app->banner_tick);
+}
+
+/**
+ * @brief Whether a selection is set: the pinned inspector or a flight highlight.
+ *
+ * @param app: the state
+ *
+ * @return true when either is set
+ */
+STATIC bool app_has_selection(const gui_app_t* app) {
+	return (app->pin_valid == true) || (app->highlight != 0u);
+}
+
+/**
+ * @brief Clears the selection: unpins the inspector and clears every flight highlight.
+ *
+ * @param app: the state
+ */
+STATIC void app_clear_selection(gui_app_t* app) {
+	app->pin_valid = false;
+	app->highlight = 0u;
 }
 
 /**
@@ -156,17 +198,10 @@ void gui_app_input(gui_app_t* app) {
 		}
 	}
 	if (gfx_key_pressed(GFX_KEY_TAB) == true) {
-		gui_app_set_view(app, (gui_view_e)(((int32_t)app->view + 1) % GUI_VIEWS_ENABLED));
+		gui_app_tab(app);
 	}
 	if (gfx_key_pressed(GFX_KEY_ESCAPE) == true) {
-		// Close the help first, then the pin, then return to the map
-		if (app->show_help == true) {
-			app->show_help = false;
-		} else if (app->pin_valid == true) {
-			app->pin_valid = false;
-		} else {
-			gui_app_set_view(app, GUI_VIEW_MAP);
-		}
+		gui_app_escape(app);
 	}
 	for (int32_t i = 0; i < GUI_FLIGHTS; i++) {
 		if (gfx_key_pressed(highlight_keys[i]) == true) {
@@ -190,6 +225,25 @@ void gui_app_input(gui_app_t* app) {
 	gui_app_hover(app, x, y, inside);
 	if ((inside == true) && (gfx_mouse_clicked() == true)) {
 		gui_app_click(app, x, y);
+	}
+}
+
+void gui_app_escape(gui_app_t* app) {
+	// Close the help first, then clear the selection, then return to the map
+	if (app->show_help == true) {
+		app->show_help = false;
+	} else if (app_has_selection(app) == true) {
+		app_clear_selection(app);
+	} else {
+		gui_app_set_view(app, GUI_VIEW_MAP);
+	}
+}
+
+void gui_app_tab(gui_app_t* app) {
+	if (app_has_selection(app) == true) {
+		app_clear_selection(app);
+	} else {
+		gui_app_set_view(app, (gui_view_e)(((int32_t)app->view + 1) % GUI_VIEWS_ENABLED));
 	}
 }
 

@@ -48,7 +48,7 @@ STATIC int32_t checkin_lane_x(int32_t bay, int32_t ln) {
 STATIC void checkin_bay(gui_app_t* app, int32_t bay) {
 	const gui_store_t* store = &app->store;
 	int32_t x0 = gui_bay_x(bay);
-	int32_t fi = gui_view_flight_of_group(store, (uint8_t)bay);
+	int32_t fi = gui_store_flight_of_group(store, (uint8_t)bay, app->now);
 	uint8_t slot = GUI_SLOT_UNKNOWN;
 	bool open = false;
 	char text[CHECKIN_TEXT];
@@ -152,7 +152,7 @@ void gui_view_checkin(gui_app_t* app) {
 		checkin_bay_pax(app, bay);
 	}
 	for (int32_t bay = 0; bay < CHECKIN_BAYS; bay++) {
-		int32_t fi = gui_view_flight_of_group(&app->store, (uint8_t)bay);
+		int32_t fi = gui_store_flight_of_group(&app->store, (uint8_t)bay, app->now);
 		if (fi >= 0) {
 			gui_view_highlight_box(app, app->store.flights[fi].gate, gui_bay_x(bay) + 2,
 				gui_view_ty(1), CHECKIN_BAY_W - 4, 16 * GUI_TILE);	// inset: bay 0 is at x 0

@@ -27,7 +27,8 @@
 #define STATIC
 #endif
 
-#define NET_MAX_PER_POLL		4096	// datagrams read per call at most, so a flood cannot starve a frame
+// Datagrams read per call at most, so a flood cannot starve a frame
+#define NET_MAX_PER_POLL		4096
 #define NET_SUFFIX_LEN			(sizeof(GUI_SIM_FEED_SUFFIX) - 1u)
 
 _Static_assert(GUI_NET_PATH_MAX <= sizeof(((struct sockaddr_un*)NULL)->sun_path),
