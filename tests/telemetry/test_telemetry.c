@@ -77,7 +77,9 @@ void test_observations_of_a_closed_flight_are_ignored(void) {
 	(void)remove(event_log_path);
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_init(&config));
 
-	flight_init(&flight, 5u, 2u, 1u, 1200u);
+	memset(&flight, 0, sizeof(flight));
+	flight.id = 5u;
+	flight.lane_group_idx = 2u;
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
 	passenger_init(&passenger, 0x0221u, &flight);
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_passenger_created(&passenger));
@@ -90,7 +92,9 @@ void test_observations_of_a_closed_flight_are_ignored(void) {
 		telemetry_passenger_removed(&passenger, EVENT_LOG_BOARDED));
 
 	// A passenger of a live flight that was never tracked is still an error.
-	flight_init(&flight, 6u, 3u, 1u, 1200u);
+	memset(&flight, 0, sizeof(flight));
+	flight.id = 6u;
+	flight.lane_group_idx = 3u;
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_flight_created(&flight));
 	passenger_init(&passenger, 0x0222u, &flight);
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_STATE_ERROR,
