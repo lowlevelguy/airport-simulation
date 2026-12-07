@@ -261,7 +261,7 @@ static size_t telemetry_build_snapshot(void) {
 		snapshot_elements[element_count++] = (gui_element_t){
 			.type = GUI_ELEMENT_FLIGHT_CREATED,
 			.flight_id = flights[i].id,
-			.departure_tick = flights[i].departure,
+			.departure_tick = (uint16_t)flights[i].departure,
 		};
 		snapshot_elements[element_count++] = (gui_element_t){
 			.type = GUI_ELEMENT_FLIGHT_ASSIGNED,
@@ -322,7 +322,7 @@ static size_t telemetry_build_snapshot(void) {
 		.kind = GUI_PACKET_SNAPSHOT,
 		.count = element_count,
 		.seq = sequence++,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	for (uint16_t i = 0u; i < element_count; i++) {
@@ -356,7 +356,7 @@ static bool telemetry_send_updates(uint16_t count) {
 		.kind = GUI_PACKET_UPDATE,
 		.count = count,
 		.seq = sequence++,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	for (uint16_t i = 0u; i < count; i++) {
@@ -372,7 +372,7 @@ static bool telemetry_send_updates(uint16_t count) {
 static bool telemetry_send_heartbeat(void) {
 	gui_header_t header = {
 		.kind = GUI_PACKET_HEARTBEAT,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	return telemetry_send(GUI_HEADER_SIZE);
@@ -640,7 +640,7 @@ telemetry_status_e telemetry_flight_created(const flight_t* flight) {
 	gui_element_t created = {
 		.type = GUI_ELEMENT_FLIGHT_CREATED,
 		.flight_id = flight->id,
-		.departure_tick = flight->departure_time,
+		.departure_tick = (uint16_t)flight->departure_time,
 	};
 	gui_element_t assigned = {
 		.type = GUI_ELEMENT_FLIGHT_ASSIGNED,

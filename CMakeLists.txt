@@ -80,6 +80,11 @@ option(SIM_BUILD_GUI "Build the GUI front end (fetches raylib)" OFF)
 set(SIM_BACKEND_SOURCES
 	src/backend/main.c
 	src/backend/aircraft.c
+	src/backend/arrival_flight.c
+	src/backend/arrival_random.c
+	src/backend/arrival_passenger.c
+	src/backend/arrival_passport.c
+	src/backend/arrival_simulation.c
 	src/backend/clock.c
 	src/backend/event_log.c
 	src/backend/flight.c
