@@ -5,6 +5,28 @@ Newest first.
 
 ---
 
+## 2026-12-07 — application entry point
+
+Added the runnable application that closes iteration 1: `src/backend/main.c` replaces the old
+clock demo, and the CMake file now defines the `Airport_Simu` executable from every back-end
+source plus `gui_protocol.c` in every preset (the `BUILD_TESTING=OFF` placeholder is gone). The
+entry point initialises logging, starts the clock, initialises telemetry and the stages, starts
+the telemetry sender, runs the default simulation driver, then tears the stages and telemetry
+down and reports the driver's outcome as the exit status. The clock thread has no teardown: it is
+detached and runs until the process exits, which SAD-06 records.
+
+The stage teardown was test-only (`#ifdef BUILD_TESTING` in `stage.[ch]`, the four stage
+modules, `gate.[ch]` and `stages.[ch]`). It is now part of the production build; the gate
+internals used only by tests (`gate_take`, `gate_shuffle`, `gate_size`, `gate_abandon`) stay
+guarded.
+
+Verified: the app builds warning-free in the debug preset and with `BUILD_TESTING=OFF`; at real
+speed it starts and keeps running (killed after 5 s as expected); at a 100x clock multiplier it
+runs the full default schedule to completion in 7.6 s (exit 0), writing the CSV event log; under
+valgrind memcheck it reports `ERROR SUMMARY: 0 errors` and no leaks. All five presets pass 22/22.
+
+---
+
 ## 2026-12-07 — passenger arena, service-time log and metrics script
 
 **Passenger arena.** `flight_runtime` no longer stores 60 passenger records per runtime.

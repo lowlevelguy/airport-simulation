@@ -76,10 +76,8 @@ void security_init(void) {
 	stage_start_servers(&departure_security_stage, security_server);
 }
 
-#ifdef BUILD_TESTING
 void security_deinit(void) {
 	stage_request_stop(&departure_security_stage);
 	stage_join_servers(&departure_security_stage);
 	stage_deinit_lanes(&departure_security_stage);
 }
-#endif /* BUILD_TESTING */

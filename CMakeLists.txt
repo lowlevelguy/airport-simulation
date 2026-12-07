@@ -73,12 +73,34 @@ if (CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif ()
 
 # ---- Targets ----------------------------------------------------------------------
+set(SIM_BACKEND_SOURCES
+	src/backend/main.c
+	src/backend/clock.c
+	src/backend/event_log.c
+	src/backend/flight.c
+	src/backend/flight_generator.c
+	src/backend/flight_runtime.c
+	src/backend/log.c
+	src/backend/passenger.c
+	src/backend/passenger_generator.c
+	src/backend/queue.c
+	src/backend/random.c
+	src/backend/simulation.c
+	src/backend/stages/check_in.c
+	src/backend/stages/gate.c
+	src/backend/stages/passport.c
+	src/backend/stages/security.c
+	src/backend/stages/stage.c
+	src/backend/stages/stages.c
+	src/backend/telemetry.c
+	src/gui_protocol.c
+)
+
+add_executable(${PROJECT_NAME} ${SIM_BACKEND_SOURCES})
+target_include_directories(${PROJECT_NAME} PRIVATE src src/backend)
+target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads m)
+
 if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
-else ()
-	# Application target goes here once the backend is composable, e.g.
-	#   add_executable(${PROJECT_NAME} <backend sources>)
-	#   target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads)
-	message(STATUS "BUILD_TESTING=OFF: no application target defined yet")
 endif ()

@@ -20,9 +20,7 @@ extern stage_t check_in_stage;
  */
 void check_in_init(void);
 
-#ifdef BUILD_TESTING
 /**
  * @brief Stops the check-in servers and releases their lane resources.
  */
 void check_in_deinit(void);
-#endif /* BUILD_TESTING */

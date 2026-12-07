@@ -22,7 +22,6 @@ bool stages_join_gate_feeder(flight_t* flight) {
 	return gate_feeder_join(flight);
 }
 
-#ifdef BUILD_TESTING
 void stages_deinit(void) {
 	LOG_INFO("stopping airport stages");
 	check_in_deinit();
@@ -30,4 +29,3 @@ void stages_deinit(void) {
 	security_deinit();
 	gate_stage_deinit();
 }
-#endif /* BUILD_TESTING */

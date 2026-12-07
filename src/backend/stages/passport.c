@@ -54,10 +54,8 @@ void passport_init(void) {
 	stage_start_servers(&departure_passport_stage, passport_server);
 }
 
-#ifdef BUILD_TESTING
 void passport_deinit(void) {
 	stage_request_stop(&departure_passport_stage);
 	stage_join_servers(&departure_passport_stage);
 	stage_deinit_lanes(&departure_passport_stage);
 }
-#endif /* BUILD_TESTING */

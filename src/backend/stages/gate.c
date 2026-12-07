@@ -51,7 +51,6 @@ static void gate_area_init(gate_t* gate) {
 	pthread_mutex_init(&gate->mutex, NULL);
 }
 
-#ifdef BUILD_TESTING
 /**
  * @brief Releases @p gate's queue and mutex.
  */
@@ -61,7 +60,6 @@ static void gate_area_deinit(gate_t* gate) {
 	queue_deinit(&gate->queue);
 	pthread_mutex_destroy(&gate->mutex);
 }
-#endif /* BUILD_TESTING */
 
 STATIC queue_status_e gate_take(flight_t* flight, passenger_t** passenger) {
 	assert(flight != NULL);
@@ -312,11 +310,10 @@ bool gate_feeder_join(flight_t* flight) {
 	return gate_feeder_join_group(flight->lane_group_idx);
 }
 
-#ifdef BUILD_TESTING
 void gate_stage_deinit(void) {
 	// Feeders push into the gate lanes, so they must finish before it stops.
 	for (uint8_t i = 0u; i < STAGE_GATES_COUNT; i++) {
-		gate_feeder_join_group(i);
+		(void)gate_feeder_join_group(i);
 	}
 	stage_request_stop(&gate_stage);
 	stage_join_servers(&gate_stage);
@@ -325,4 +322,3 @@ void gate_stage_deinit(void) {
 		gate_area_deinit(&gate_waiting_areas[i]);
 	}
 }
-#endif /* BUILD_TESTING */

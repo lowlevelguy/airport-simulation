@@ -63,12 +63,12 @@ bool gate_feeder_start(flight_t* flight);
  */
 bool gate_feeder_join(flight_t* flight);
 
-#ifdef BUILD_TESTING
 /**
  * @brief Joins any started feeders, stops the gate servers and releases gate resources.
  */
 void gate_stage_deinit(void);
 
+#ifdef BUILD_TESTING
 /* Internals exposed to tests: gate.c defines these with STATIC, which is empty under
  * BUILD_TESTING, so the declarations here match the test-build linkage. */
 queue_status_e gate_take(flight_t* flight, passenger_t** passenger);

@@ -144,8 +144,7 @@ router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 		const passenger_t* passenger, const router_params_t* params);
 
 
-#ifdef BUILD_TESTING
-/* Test-only teardown ----------------------------------------------------------------------------*/
+/* Teardown --------------------------------------------------------------------------------------*/
 /**
  * @brief Requests lane shutdown and wakes any server blocked on an empty queue.
  */
@@ -160,4 +159,3 @@ void stage_join_servers(stage_t* stage);
  * @brief Releases queue and lane synchronisation resources for @p stage.
  */
 void stage_deinit_lanes(stage_t* stage);
-#endif /* BUILD_TESTING */

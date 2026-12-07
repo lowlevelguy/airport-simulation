@@ -101,10 +101,8 @@ void check_in_init(void) {
 	stage_start_servers(&check_in_stage, check_in_server);
 }
 
-#ifdef BUILD_TESTING
 void check_in_deinit(void) {
 	stage_request_stop(&check_in_stage);
 	stage_join_servers(&check_in_stage);
 	stage_deinit_lanes(&check_in_stage);
 }
-#endif /* BUILD_TESTING */

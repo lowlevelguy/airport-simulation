@@ -238,8 +238,7 @@ router_status_e router_policy_least_expected_serving_time_lane(stage_t* stage,
 }
 
 
-#ifdef BUILD_TESTING
-/* Test-only teardown ----------------------------------------------------------------------------*/
+/* Teardown --------------------------------------------------------------------------------------*/
 void stage_request_stop(stage_t* stage) {
 	for (uint8_t i = 0u; i < stage->lane_count; i++) {
 		lane_t* lane = &stage->lanes[i];
@@ -268,4 +267,3 @@ void stage_deinit_lanes(stage_t* stage) {
 		pthread_mutex_destroy(&lane->mutex);
 	}
 }
-#endif /* BUILD_TESTING */

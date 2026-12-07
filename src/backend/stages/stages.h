@@ -42,12 +42,10 @@ bool stages_start_gate_feeder(flight_t* flight);
  */
 bool stages_join_gate_feeder(flight_t* flight);
 
-#ifdef BUILD_TESTING
 /**
  * @brief Stops the started servers, drains their queues downstream and releases stage resources.
  * Security completions are handed to each passenger's flight gate waiting area.
  *
- * @note Test-only: production has no teardown path.
+ * @note Call it after the simulation has returned and before telemetry is stopped.
  */
 void stages_deinit(void);
-#endif /* BUILD_TESTING */
