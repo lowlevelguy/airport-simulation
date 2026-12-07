@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -8,6 +9,8 @@
 #include "flight_runtime.h"
 #include "log.h"
 #include "stages/check_in.h"
+#include "stages/runway.h"
+#include "stages/taxi.h"
 
 #include "simulation.h"
 
@@ -31,6 +34,19 @@ _Static_assert(SIMULATION_MAX_FLIGHTS <= FLIGHT_RUNTIME_PASSENGER_CHUNKS,
 STATIC flight_t simulation_flights[SIMULATION_MAX_FLIGHTS];
 STATIC flight_runtime_t simulation_runtimes[SIMULATION_MAX_FLIGHTS];
 
+// The independent arrival schedule, paced onto the landing runway by its feeder thread.
+STATIC flight_t simulation_arrivals[SIMULATION_MAX_FLIGHTS];
+STATIC uint8_t simulation_arrival_count;
+STATIC uint8_t simulation_departure_count;
+
+// The aircraft feeder threads and their stored outcomes.
+STATIC pthread_t simulation_arrival_feeder_thread;
+STATIC pthread_t simulation_departure_feeder_thread;
+STATIC bool simulation_arrival_feeder_started;
+STATIC bool simulation_departure_feeder_started;
+STATIC simulation_status_e simulation_arrival_feeder_result;
+STATIC simulation_status_e simulation_departure_feeder_result;
+
 // A run cannot be repeated: the stage servers may still hold pointers into the storage above,
 // and telemetry keeps the flight identifiers it has already seen.
 STATIC bool simulation_ran;
@@ -50,6 +66,103 @@ STATIC bool simulation_wait_until(tick_t target) {
 			return false;
 		}
 	}
+	return true;
+}
+
+/**
+ * @brief Arrival feeder timeline: pushes each arriving flight onto the landing runway at its
+ * scheduled landing tick (held in its @c departure_time field).
+ *
+ * @param params: unused
+ *
+ * @return @c NULL, always; the outcome is stored in @c simulation_arrival_feeder_result
+ */
+STATIC void* simulation_arrival_feeder(void* params) {
+	(void)params;
+
+	for (uint8_t i = 0u; i < simulation_arrival_count; i++) {
+		if (simulation_wait_until(simulation_arrivals[i].departure_time) == false) {
+			simulation_arrival_feeder_result = SIMULATION_STATUS_CLOCK_ERROR;
+			return NULL;
+		}
+		lane_forward_flight(&runway_landing_stage.lanes[0], &simulation_arrivals[i]);
+	}
+
+	simulation_arrival_feeder_result = SIMULATION_STATUS_OK;
+	return NULL;
+}
+
+/**
+ * @brief Departure feeder timeline: pushes each departing flight onto taxi-out at its
+ * scheduled departure tick T (off-block; the gate closed at T-15, so the sequential order
+ * holds by construction).
+ *
+ * @param params: unused
+ *
+ * @return @c NULL, always; the outcome is stored in @c simulation_departure_feeder_result
+ */
+STATIC void* simulation_departure_feeder(void* params) {
+	(void)params;
+
+	for (uint8_t i = 0u; i < simulation_departure_count; i++) {
+		if (simulation_wait_until(simulation_flights[i].departure_time) == false) {
+			simulation_departure_feeder_result = SIMULATION_STATUS_CLOCK_ERROR;
+			return NULL;
+		}
+		lane_forward_flight(&taxi_out_stage.lanes[0], &simulation_flights[i]);
+	}
+
+	simulation_departure_feeder_result = SIMULATION_STATUS_OK;
+	return NULL;
+}
+
+/**
+ * @brief Joins every started feeder and reports the first feeder failure, if any.
+ *
+ * @return @c SIMULATION_STATUS_OK when both feeders (that started) completed, else their result
+ */
+STATIC simulation_status_e simulation_join_feeders(void) {
+	simulation_status_e status = SIMULATION_STATUS_OK;
+
+	if (simulation_arrival_feeder_started == true) {
+		(void)pthread_join(simulation_arrival_feeder_thread, NULL);
+		simulation_arrival_feeder_started = false;
+		status = simulation_arrival_feeder_result;
+	}
+	if (simulation_departure_feeder_started == true) {
+		(void)pthread_join(simulation_departure_feeder_thread, NULL);
+		simulation_departure_feeder_started = false;
+		if (status == SIMULATION_STATUS_OK) {
+			status = simulation_departure_feeder_result;
+		}
+	}
+	return status;
+}
+
+/**
+ * @brief Starts the arrival and departure feeder threads.
+ *
+ * @return @c true when both threads were created; on failure any started feeder is joined
+ * before returning @c false
+ */
+STATIC bool simulation_start_feeders(void) {
+	simulation_arrival_feeder_started = false;
+	simulation_departure_feeder_started = false;
+	simulation_arrival_feeder_result = SIMULATION_STATUS_OK;
+	simulation_departure_feeder_result = SIMULATION_STATUS_OK;
+
+	if (pthread_create(&simulation_arrival_feeder_thread, NULL,
+			simulation_arrival_feeder, NULL) != 0) {
+		return false;
+	}
+	simulation_arrival_feeder_started = true;
+
+	if (pthread_create(&simulation_departure_feeder_thread, NULL,
+			simulation_departure_feeder, NULL) != 0) {
+		(void)simulation_join_feeders();
+		return false;
+	}
+	simulation_departure_feeder_started = true;
 	return true;
 }
 
@@ -84,6 +197,8 @@ STATIC simulation_status_e simulation_join_flight(uint8_t index) {
  * @return @p status, always
  */
 STATIC simulation_status_e simulation_fail(simulation_status_e status, uint8_t count) {
+	// No feeder may touch the schedules or the lanes after the run returns, as with the flights.
+	(void)simulation_join_feeders();
 	for (uint8_t i = 0u; i < count; i++) {
 		if (simulation_runtimes[i].started == true) {
 			(void)flight_runtime_join(&simulation_runtimes[i]);
@@ -111,6 +226,26 @@ simulation_status_e simulation_run(const flight_generator_config_t* config) {
 		case FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED:
 		default:
 			return SIMULATION_STATUS_SCHEDULE_ERROR;
+	}
+
+	// The aircraft paths are independent of the passenger schedule: arrivals are generated with
+	// the defaults, then both feeders pace their flights onto the taxi/runway lanes.
+	arrival_generator_config_t arrival_config;
+	flight_generator_arrival_config_default(&arrival_config);
+	simulation_arrival_count = arrival_config.arrival_count;
+	switch (flight_generator_generate_arrivals(&arrival_config, simulation_arrivals,
+			SIMULATION_MAX_FLIGHTS)) {
+		case FLIGHT_GENERATOR_STATUS_OK:
+			break;
+		case FLIGHT_GENERATOR_STATUS_INVALID:
+			return SIMULATION_STATUS_INVALID;
+		case FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED:
+		default:
+			return SIMULATION_STATUS_SCHEDULE_ERROR;
+	}
+	simulation_departure_count = config->flight_count;
+	if (simulation_start_feeders() == false) {
+		return SIMULATION_STATUS_THREAD_ERROR;
 	}
 
 	// A lane group holds one flight at a time, so the previous one is joined before the next starts.
@@ -155,6 +290,11 @@ simulation_status_e simulation_run(const flight_generator_config_t* config) {
 				return simulation_fail(joined, config->flight_count);
 			}
 		}
+	}
+
+	const simulation_status_e feeders = simulation_join_feeders();
+	if (feeders != SIMULATION_STATUS_OK) {
+		return feeders;
 	}
 
 	LOG_INFO("simulation finished: %u flights ran to their gate close",

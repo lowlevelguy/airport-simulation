@@ -274,7 +274,7 @@ the arrival-passenger track exists (its stub pushes against AC-SAD-06's header).
    gate groups in range, arrival IDs in their range; departure generation bit-identical
    behaviour (existing tests pass unmodified); `INVALID` and `CAPACITY_EXCEEDED` cases.
 4. **Both feeders.** Departure feeder pushing taxi-out at T (AC-SDD-05), arrival feeder with
-   on-block publish (AC-SDD-06/07). Tests (`test_aircraft_runtime`, fake clock): one departing
+   on-block publish (AC-SDD-06/07). Tests (extend `test_simulation`, fake clock): one departing
    flight shows no taxi-out entry before tick T — in particular none at gate close (T-15) —
    even when the taxi queue is busy, and `flight_runtime` behaviour is unchanged (its iteration-1
    tests pass unmodified); one arriving flight produces landing → taxi-in → on-block in order

@@ -4,6 +4,26 @@ Entries that happened on `iteration-2` only. Newest first.
 
 ---
 
+## 2026-12-07 — aircraft implementation steps 1–4 landed
+
+Step 1: on-block FIFO contract in `src/backend/aircraft.[ch]` plus the five aircraft event-log
+types. Step 2: `taxi.[ch]`/`runway.[ch]` under `src/backend/stages/`, on an adapted shared
+`stage.[ch]` (generalised `stage_init_lanes`, flight-token lane API sharing the take core,
+`lane_serve_capped`); per-direction init/deinit because drain order crosses the two modules.
+Step 3: independent arrival generation in `flight_generator` (IDs from offset 128, landing
+ticks at least the 100 s separation apart). Step 4: both feeder threads in `simulation.c`
+(arrivals at landing ticks, departures at T off-block), joined on every return path via
+`simulation_fail`; `main.c` and `test_realtime_gui` initialise/drain the aircraft stages.
+`test_simulation` harness adaptations: feeders pass through the pthread-create wrapper
+uncounted (per-flight create pattern and failure indices unchanged), a frozen tick view for
+the tracked feeder and for the armed driver-alarm failure, and the driver-deadline tick
+comparison dropped (feeder deadline jumps make the shared fake tick meaningless at timeline
+creation; finished-before-created row ordering still asserted). The fake clock wraps during a
+full run, so tick-order assertions use CSV row order; taxi-out-at-T timing is for the real
+clock (step 6). Verification so far: warning-free debug 34/34, `test_simulation` 50/50 repeat
+runs, TSan clean on simulation/aircraft/realtime tests. Remaining: step 6 app run + full
+preset suite (asan/valgrind/helgrind) and the handoff note to the arrival-passenger track.
+
 ## 2026-12-07 — aircraft plan decisions D2–D5 resolved
 
 Review confirmed D2 (GUI aircraft state deferred; CSV only). For D3, "registered departure
