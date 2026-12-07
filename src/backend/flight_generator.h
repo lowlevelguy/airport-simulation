@@ -18,6 +18,12 @@ extern "C" {
 // Departures fall on a 30-minute grid, and a flight may share its slot with the previous one.
 #define FLIGHT_GENERATOR_DEFAULT_DEPARTURE_GRANULARITY_MINUTES	(30u)
 #define FLIGHT_GENERATOR_DEFAULT_COINCIDENCE_PERCENT	(10u)
+// Arrival schedules mirror the departure defaults; their identifiers sit in their own range so
+// CSV rows for the two paths stay distinguishable by flight ID alone.
+#define FLIGHT_GENERATOR_DEFAULT_ARRIVAL_COUNT		(FLIGHT_GENERATOR_DEFAULT_FLIGHT_COUNT)
+#define FLIGHT_GENERATOR_DEFAULT_ARRIVAL_HORIZON_MINUTES \
+	(FLIGHT_GENERATOR_DEFAULT_HORIZON_MINUTES)
+#define FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET			(128u)
 
 
 /* Types -----------------------------------------------------------------------------------------*/
@@ -38,6 +44,17 @@ typedef struct {
 	// Chance (0-100) that a flight departs at the previous flight's tick.
 	uint8_t coincidence_percent;
 } flight_generator_config_t;
+
+// Independent arrival schedule (iteration 2 aircraft track): no pairing with departures, each
+// landing tick at least min_separation after its neighbours in the sorted schedule.
+typedef struct {
+	uint8_t arrival_count;
+	uint8_t min_registrations;
+	uint8_t max_registrations;
+	tick_t horizon_ticks;
+	// Minimum spacing between scheduled landing ticks (the landing separation).
+	tick_t min_separation;
+} arrival_generator_config_t;
 
 
 /* Functions -------------------------------------------------------------------------------------*/
@@ -77,6 +94,41 @@ void flight_generator_config_default(flight_generator_config_t* config);
  */
 FlightGeneratorStatus_e flight_generator_generate(const flight_generator_config_t* config,
 		flight_t* flights, uint8_t capacity);
+
+/**
+ * @brief Populates @p config with the default arrival schedule settings.
+ *
+ * @param config: configuration structure to initialise (ignored if @c NULL)
+ *
+ * @note Sets @c arrival_count to the departure default (8), registrations range [30, 60], a
+ * 6-hour horizon starting at tick 0 and @c min_separation to the landing runway separation
+ * (STAGE_RUNWAY_LANDING_SEPARATION_TICKS).
+ */
+void flight_generator_arrival_config_default(arrival_generator_config_t* config);
+
+/**
+ * @brief Generates a sorted schedule of arriving flights with random landing ticks and
+ * registration counts, at least @c min_separation apart.
+ *
+ * @param config: generation parameters
+ * @param flights: caller-provided array receiving the generated flights; each record's
+ * @c departure_time field holds its scheduled landing tick (see @ref flight_init)
+ * @param capacity: element capacity of @p flights
+ *
+ * @return @c FLIGHT_GENERATOR_STATUS_OK on success, @c FLIGHT_GENERATOR_STATUS_INVALID on bad
+ * arguments or out-of-range configuration (including an ID range overflowing @c uint8_t), or
+ * @c FLIGHT_GENERATOR_STATUS_CAPACITY_EXCEEDED if @c config->arrival_count flights cannot fit
+ * the horizon at the minimum separation
+ *
+ * @details Landing ticks are drawn uniformly from [0, @c horizon_ticks) and resampled (bounded
+ * attempts) until at least @c min_separation from every tick already placed; the schedule is
+ * sorted ascending and assigned identifiers from @ref FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET,
+ * rotating gate groups and registration counts via @ref flight_init. Gate groups carry no
+ * occupancy constraint on this path: the flights are independent of departure gate use.
+ * On non-OK return, @p flights must not be used.
+ */
+FlightGeneratorStatus_e flight_generator_generate_arrivals(
+		const arrival_generator_config_t* config, flight_t* flights, uint8_t capacity);
 
 #ifdef __cplusplus
 }
