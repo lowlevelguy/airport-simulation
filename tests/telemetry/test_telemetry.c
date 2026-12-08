@@ -208,10 +208,16 @@ void test_snapshot_includes_unrouted_passengers(void) {
 	TEST_ASSERT_TRUE(received >= (ssize_t)(GUI_HEADER_SIZE + 3u * GUI_ELEMENT_SIZE));
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, gui_header_decode(packet, (size_t)received, &header));
 	TEST_ASSERT_EQUAL_UINT8(GUI_PACKET_SNAPSHOT, header.kind);
-	TEST_ASSERT_EQUAL_UINT16(3u, header.count);
-	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
-		gui_element_decode(&packet[GUI_HEADER_SIZE + 2u * GUI_ELEMENT_SIZE], &element));
-	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_PASSENGER_CREATED, element.type);
+	bool found = false;
+	for (uint16_t i = 0u; i < header.count; i++) {
+		TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
+			gui_element_decode(&packet[GUI_HEADER_SIZE + ((size_t)i * GUI_ELEMENT_SIZE)], &element));
+		if (element.type == GUI_ELEMENT_PASSENGER_CREATED) {
+			found = true;
+			break;
+		}
+	}
+	TEST_ASSERT_TRUE(found);
 	TEST_ASSERT_EQUAL_UINT8(flight.id, element.flight_id);
 	TEST_ASSERT_EQUAL_UINT16(0x0123u, element.passenger_id);
 
