@@ -3,9 +3,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "unity.h"
+#include "aircraft.h"
 #include "clock.h"
 #include "flight.h"
 #include "flight_generator.h"
@@ -28,6 +30,10 @@
 /* Exported by simulation.c under BUILD_TESTING only. */
 extern flight_t simulation_flights[SIMULATION_MAX_FLIGHTS];
 extern flight_runtime_t simulation_runtimes[SIMULATION_MAX_FLIGHTS];
+extern flight_t simulation_arrivals[SIMULATION_MAX_FLIGHTS];
+extern uint8_t simulation_arrival_count;
+extern void* simulation_arrival_feeder(void* params);
+extern void* simulation_departure_feeder(void* params);
 extern bool simulation_ran;
 
 // The fake clock is shared by every worker of the run, so it is guarded by a mutex.
@@ -37,6 +43,10 @@ static uint8_t pthread_create_calls;
 static uint8_t fail_pthread_create_on;
 static bool fail_driver_alarm;
 static bool fail_generator_alarm;
+static bool fail_feeder_alarm;
+static bool fail_feeder_create;
+static bool track_feeder_alarm;
+static pthread_t feeder_thread;
 static bool fail_generator_init;
 static bool track_worker_alarm;
 static bool record_activations;
@@ -51,6 +61,10 @@ static flight_generator_config_t config;
 
 
 /* External functions ---------------------------------------------------------------------------*/
+void clock_set_tick_limit_enabled(bool enabled) {
+	(void)enabled;	// the fake tick never arms the real tick-limit shutdown
+}
+
 clock_status_e clock_set_alarm(tick_t duration) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	if ((fail_generator_alarm == true)
@@ -59,13 +73,22 @@ clock_status_e clock_set_alarm(tick_t duration) {
 		(void)pthread_mutex_unlock(&fake_clock_mutex);
 		return CLOCK_STATUS_ALARMS_FULL;
 	}
-	fake_tick = (tick_t)(fake_tick + duration);
+	// Duration alarms do not advance the fake tick: every waiter also waits by absolute
+	// deadline (alarm_until jumps the tick there), and adding durations on top inflated the
+	// tick past the 16-bit range mid-run, wrapping it and tripping tick guards in workers
+	// (the arriving-passenger consumer first). Service still completes instantly.
+	(void)duration;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return CLOCK_STATUS_OK;
 }
 
 clock_status_e clock_set_alarm_until(tick_t deadline) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
+	if ((fail_feeder_alarm == true) && (pthread_equal(pthread_self(), feeder_thread) != 0)) {
+		fail_feeder_alarm = false;
+		(void)pthread_mutex_unlock(&fake_clock_mutex);
+		return CLOCK_STATUS_ALARMS_FULL;
+	}
 	// Only the driver waits for the clock from the main thread, so this fails the driver alone.
 	if ((fail_driver_alarm == true) && (pthread_equal(pthread_self(), main_thread) != 0)) {
 		(void)pthread_mutex_unlock(&fake_clock_mutex);
@@ -80,9 +103,16 @@ clock_status_e clock_set_alarm_until(tick_t deadline) {
 
 tick_t clock_get_tick_count(void) {
 	(void)pthread_mutex_lock(&fake_clock_mutex);
-	// A frozen view below every arrival forces the generator to ask the clock for an alarm.
-	const tick_t now = ((fail_generator_alarm == true)
-		&& (pthread_equal(pthread_self(), generator_thread) != 0)) ? 0u : fake_tick;
+	// A frozen view below every arrival forces the generator (or the tracked feeder) to ask
+	// the clock for an alarm. The main thread gets the same frozen view while its alarm
+	// failure is armed, so the driver's wait always reaches alarm_until even if a feeder has
+	// already jumped the tick past the activation it is waiting for.
+	const tick_t now = (((fail_generator_alarm == true)
+			&& (pthread_equal(pthread_self(), generator_thread) != 0))
+		|| ((fail_feeder_alarm == true)
+			&& (pthread_equal(pthread_self(), feeder_thread) != 0))
+		|| ((fail_driver_alarm == true)
+			&& (pthread_equal(pthread_self(), main_thread) != 0))) ? 0u : fake_tick;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	return now;
 }
@@ -98,6 +128,28 @@ int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attributes,
  */
 int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attributes,
 		void* (*start_routine)(void*), void* params) {
+	if ((start_routine == simulation_arrival_feeder)
+			|| (start_routine == simulation_departure_feeder)) {
+		// Feeders are not flight workers: passing them through uncounted keeps the per-flight
+		// create pattern (timeline, generator, gate feeder) and the failure indices below
+		// intact. The mutex stays held across the tracked feeder's creation, as with the
+		// generator capture below, so it cannot observe an unfrozen tick.
+		if ((fail_feeder_create == true) && (start_routine == simulation_arrival_feeder)) {
+			return EAGAIN;
+		}
+		if (track_feeder_alarm == true) {
+			(void)pthread_mutex_lock(&fake_clock_mutex);
+			const int status = __real_pthread_create(thread, attributes, start_routine,
+				params);
+			if ((status == 0) && (start_routine == simulation_arrival_feeder)) {
+				feeder_thread = *thread;
+				fail_feeder_alarm = true;
+			}
+			(void)pthread_mutex_unlock(&fake_clock_mutex);
+			return status;
+		}
+		return __real_pthread_create(thread, attributes, start_routine, params);
+	}
 	(void)pthread_mutex_lock(&fake_clock_mutex);
 	const uint8_t call = (uint8_t)(pthread_create_calls + 1u);
 	pthread_create_calls = call;
@@ -223,6 +275,16 @@ static int count_log_events(const char* path, const char* event_type) {
 
 	(void)fclose(file);
 	return count;
+}
+
+/**
+ * @brief Empties the on-block queue left over from an earlier run in this binary.
+ */
+static void drain_on_block_queue(void) {
+	on_block_event_t event = {0};
+
+	while (aircraft_on_block_next(&event) == true) {
+	}
 }
 
 /**
@@ -378,12 +440,16 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_init(&telemetry));
 
 	stages_init();
+	aircraft_init();
+	aircraft_stages_init();
+	drain_on_block_queue();
 	reset_pthread_create_calls();
 	set_injections(false, false, true);
 	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_OK, simulation_run(&config));
 	// The stage servers may still hold pointers into the run's storage: no second run.
 	TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
 	set_injections(false, false, false);
+	aircraft_stages_deinit();
 	stages_deinit();
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_deinit());
 
@@ -392,18 +458,74 @@ void test_run_runs_the_schedule_and_reports_every_flight(void) {
 		TEST_ASSERT_EQUAL_INT(FLIGHT_RUNTIME_STATUS_OK, simulation_runtimes[i].result);
 	}
 
+	// Exact needles: "flight_created" alone would also match arrival_flight_created rows.
 	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT,
-		count_log_events(TEST_EVENT_LOG, "flight_created"));
+		count_log_events(TEST_EVENT_LOG, ",flight_created,"));
 	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT,
-		count_log_events(TEST_EVENT_LOG, "flight_finished"));
+		count_log_events(TEST_EVENT_LOG, ",flight_finished,"));
 
-	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT, (int)driver_deadline_count);
+	// Aircraft paths: every departure taxis out and then takes off; every arrival lands,
+	// taxis in and publishes on-block in that order. (The taxi-out-at-T timing itself is
+	// checked on the real clock in test_realtime_gui's run and the step-6 app run: the fake
+	// tick wraps during a full run, so it cannot carry tick comparisons here.)
+	TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+		count_log_events(TEST_EVENT_LOG, "landing"));
+	TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+		count_log_events(TEST_EVENT_LOG, "taxi_in"));
+	TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+		count_log_events(TEST_EVENT_LOG, "on_block"));
+	TEST_ASSERT_EQUAL_INT((int)config.flight_count,
+		count_log_events(TEST_EVENT_LOG, "taxi_out"));
+	TEST_ASSERT_EQUAL_INT((int)config.flight_count,
+		count_log_events(TEST_EVENT_LOG, "takeoff"));
+
+	// Row order, not tick comparison: the accumulated fake tick wraps during a full run.
 	for (uint8_t i = 0u; i < config.flight_count; i++) {
-		const tick_t activation = (tick_t)(simulation_flights[i].departure_time
-			- (tick_t)STAGE_CHECK_IN_OPENS_T_MINUS_TICKS);
-		// A previous flight's gate feeder may have advanced the clock past this opening.
-		TEST_ASSERT_TRUE(driver_deadlines[i] >= activation);
+		const int taxi_out_line = find_flight_event_line(TEST_EVENT_LOG, "taxi_out",
+			simulation_flights[i].id);
+		const int takeoff_line = find_flight_event_line(TEST_EVENT_LOG, "takeoff",
+			simulation_flights[i].id);
+
+		TEST_ASSERT_TRUE(taxi_out_line > 0);
+		TEST_ASSERT_TRUE(takeoff_line > taxi_out_line);
 	}
+
+	for (uint8_t j = 0u; j < simulation_arrival_count; j++) {
+		const int landing_line = find_flight_event_line(TEST_EVENT_LOG, "landing",
+			simulation_arrivals[j].id);
+		const int taxi_in_line = find_flight_event_line(TEST_EVENT_LOG, "taxi_in",
+			simulation_arrivals[j].id);
+		const int on_block_line = find_flight_event_line(TEST_EVENT_LOG, "on_block",
+			simulation_arrivals[j].id);
+
+		TEST_ASSERT_TRUE(landing_line > 0);
+		TEST_ASSERT_TRUE(taxi_in_line > landing_line);
+		TEST_ASSERT_TRUE(on_block_line > taxi_in_line);
+	}
+
+	// The consumer drained the on-block FIFO and ran every arrival to its exit: one created
+	// and finished row per arrival flight, one exited row per arriving passenger.
+	{
+		uint32_t arriving_passengers = 0u;
+		on_block_event_t leftover = {0};
+
+		for (uint8_t j = 0u; j < simulation_arrival_count; j++) {
+			arriving_passengers += simulation_arrivals[j].registrations_count;
+		}
+		TEST_ASSERT_FALSE(aircraft_on_block_next(&leftover));
+		TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+			count_log_events(TEST_EVENT_LOG, "arrival_flight_created"));
+		TEST_ASSERT_EQUAL_INT((int)simulation_arrival_count,
+			count_log_events(TEST_EVENT_LOG, "arrival_flight_finished"));
+		TEST_ASSERT_EQUAL_INT((int)arriving_passengers,
+			count_log_events(TEST_EVENT_LOG, "arrival_passenger_exited"));
+	}
+
+	// One timeline creation per flight, recorded as the driver reached it. (The tick value at
+	// creation cannot be compared with the activation any more: the aircraft feeders jump the
+	// shared fake tick to their own deadlines, so it says nothing about when the driver waited
+	// — the finished-before-created ordering below carries that assertion instead.)
+	TEST_ASSERT_EQUAL_INT((int)TEST_FLIGHT_COUNT, (int)driver_deadline_count);
 
 	for (uint8_t i = 0u; i < config.flight_count; i++) {
 		for (uint8_t j = 0u; j < i; j++) {
@@ -444,12 +566,14 @@ void test_run_reports_a_thread_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
+	aircraft_stages_init();
 	reset_pthread_create_calls();
 	set_create_failure(1u);	// the first worker after the stages are up: the flight timeline
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_THREAD_ERROR, simulation_run(&config));
 	}
 	set_create_failure(0u);
+	aircraft_stages_deinit();
 	stages_deinit();
 }
 
@@ -460,6 +584,7 @@ void test_run_joins_a_started_flight_on_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
+	aircraft_stages_init();
 	reset_pthread_create_calls();
 	set_create_failure(4u);	// 1-3 belong to the first flight, 4 is the second timeline
 	if (TEST_PROTECT()) {
@@ -468,6 +593,7 @@ void test_run_joins_a_started_flight_on_error(void) {
 		TEST_ASSERT_TRUE(simulation_runtimes[0].finished == true);
 	}
 	set_create_failure(0u);
+	aircraft_stages_deinit();
 	stages_deinit();
 }
 
@@ -479,9 +605,11 @@ void test_run_reports_a_clock_error(void) {
 
 	set_injections(true, false, false);
 	stages_init();
+	aircraft_stages_init();
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
+	aircraft_stages_deinit();
 	stages_deinit();
 	set_injections(false, false, false);
 }
@@ -493,13 +621,17 @@ void test_run_reports_a_worker_clock_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
+	aircraft_stages_init();
 	reset_pthread_create_calls();
 	track_worker_alarm = true;
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
 	}
 	track_worker_alarm = false;
+	(void)pthread_mutex_lock(&fake_clock_mutex);
 	fail_generator_alarm = false;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	aircraft_stages_deinit();
 	stages_deinit();
 }
 
@@ -510,11 +642,54 @@ void test_run_reports_an_init_error(void) {
 	config.flight_count = 2u;
 
 	stages_init();
+	aircraft_stages_init();
 	set_injections(false, true, false);
 	if (TEST_PROTECT()) {
 		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_INVALID, simulation_run(&config));
 	}
 	set_injections(false, false, false);
+	aircraft_stages_deinit();
+	stages_deinit();
+}
+
+/**
+ * @brief A clock that refuses an aircraft feeder's alarm is reported as a clock error.
+ */
+void test_run_reports_a_feeder_clock_error(void) {
+	config.flight_count = 2u;
+
+	stages_init();
+	aircraft_stages_init();
+	drain_on_block_queue();
+	reset_pthread_create_calls();
+	track_feeder_alarm = true;
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_CLOCK_ERROR, simulation_run(&config));
+	}
+	track_feeder_alarm = false;
+	(void)pthread_mutex_lock(&fake_clock_mutex);
+	fail_feeder_alarm = false;
+	(void)pthread_mutex_unlock(&fake_clock_mutex);
+	aircraft_stages_deinit();
+	stages_deinit();
+}
+
+/**
+ * @brief A feeder that cannot be created is reported as a thread error before any flight runs.
+ */
+void test_run_reports_a_feeder_thread_error(void) {
+	config.flight_count = 2u;
+
+	stages_init();
+	aircraft_stages_init();
+	reset_pthread_create_calls();
+	fail_feeder_create = true;
+	if (TEST_PROTECT()) {
+		TEST_ASSERT_EQUAL_INT(SIMULATION_STATUS_THREAD_ERROR, simulation_run(&config));
+		TEST_ASSERT_FALSE(simulation_runtimes[0].started);
+	}
+	fail_feeder_create = false;
+	aircraft_stages_deinit();
 	stages_deinit();
 }
 
@@ -528,6 +703,9 @@ void setUp(void) {
 	fail_pthread_create_on = 0u;
 	track_worker_alarm = false;
 	fail_generator_alarm = false;
+	fail_feeder_alarm = false;
+	fail_feeder_create = false;
+	track_feeder_alarm = false;
 	(void)pthread_mutex_unlock(&fake_clock_mutex);
 	set_injections(false, false, false);
 	main_thread = pthread_self();
@@ -552,6 +730,8 @@ int main(void) {
 	RUN_TEST(test_run_reports_a_clock_error);
 	RUN_TEST(test_run_reports_a_worker_clock_error);
 	RUN_TEST(test_run_reports_an_init_error);
+	RUN_TEST(test_run_reports_a_feeder_clock_error);
+	RUN_TEST(test_run_reports_a_feeder_thread_error);
 
 	return UNITY_END();
 }

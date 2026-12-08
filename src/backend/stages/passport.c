@@ -50,7 +50,7 @@ stage_t departure_passport_stage = {
 void passport_init(void) {
 	stage_init_lanes(departure_passport_stage.lanes, departure_passport_lane_buffers,
 		departure_passport_stage.lane_count,
-		STAGE_DEPARTURE_PASSPORT_MEAN_SERVICE_SECONDS * 1000.0f);
+		STAGE_DEPARTURE_PASSPORT_MEAN_SERVICE_SECONDS * 1000.0f, STAGE_LANE_CAPACITY);
 	stage_start_servers(&departure_passport_stage, passport_server);
 }
 

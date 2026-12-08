@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "unity.h"
+#include "aircraft.h"
 #include "clock.h"
 #include "flight_generator.h"
 #include "gui_protocol.h"
@@ -137,6 +138,8 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_init(&telemetry));
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_start());
 	stages_init();
+	aircraft_init();
+	aircraft_stages_init();
 
 	flight_generator_config_default(&schedule);
 	schedule.flight_count = 1u;
@@ -147,6 +150,7 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 		TEST_ASSERT_TRUE(clock_get_tick_count() > 1000u);
 	}
 
+	aircraft_stages_deinit();
 	stages_deinit();
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_stop());
 	TEST_ASSERT_EQUAL_INT(TELEMETRY_STATUS_OK, telemetry_deinit());
@@ -155,8 +159,8 @@ void test_driver_runs_on_the_real_clock_and_feeds_the_gui(void) {
 	TEST_ASSERT_EQUAL_UINT(0u, invalid);
 	TEST_ASSERT_TRUE(packets > 0u);
 	TEST_ASSERT_TRUE(state_packets > 0u);
-	TEST_ASSERT_EQUAL_INT(1, count_events("flight_created"));
-	TEST_ASSERT_EQUAL_INT(1, count_events("flight_finished"));
+	TEST_ASSERT_EQUAL_INT(1, count_events(",flight_created,"));
+	TEST_ASSERT_EQUAL_INT(1, count_events(",flight_finished,"));
 
 	(void)close(receiver_fd);
 	receiver_fd = -1;

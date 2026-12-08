@@ -18,6 +18,7 @@
 
 #include "clock.h"
 #include "event_log.h"
+#include "flight_generator.h"
 #include "gui_protocol.h"
 #include "log.h"
 #include "telemetry.h"
@@ -26,8 +27,11 @@
 /* Macros ----------------------------------------------------------------------------------------*/
 #define TELEMETRY_EVENT_CAPACITY	(512u)
 #define TELEMETRY_UPDATE_ELEMENTS	(256u)
+/* The packet buffer holds the largest packet, which is a snapshot. */
 #define TELEMETRY_PACKET_CAPACITY \
-	(GUI_HEADER_SIZE + (TELEMETRY_UPDATE_ELEMENTS * GUI_ELEMENT_SIZE))
+	(GUI_HEADER_SIZE + (GUI_MAX_SNAPSHOT_ELEMENTS * GUI_ELEMENT_SIZE))
+/* One remembered aircraft phase per arriving flight of a run (SIMULATION_MAX_FLIGHTS). */
+#define TELEMETRY_AIRCRAFT_ARRIVALS_MAX	(8u)
 
 
 /* Private types ---------------------------------------------------------------------------------*/
@@ -36,7 +40,16 @@ typedef struct {
 	uint8_t id;
 	uint8_t group;
 	tick_t departure;
+	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
 } telemetry_flight_t;
+
+typedef struct {
+	bool used;
+	uint8_t id;
+	uint8_t aircraft_phase;
+	uint8_t aircraft_duration_code;
+} telemetry_aircraft_t;
 
 typedef struct {
 	bool used;
@@ -52,6 +65,7 @@ typedef struct {
 static pthread_mutex_t telemetry_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t telemetry_condition = PTHREAD_COND_INITIALIZER;
 static telemetry_flight_t flights[GUI_FLIGHT_CAPACITY];
+static telemetry_aircraft_t aircraft_arrivals[TELEMETRY_AIRCRAFT_ARRIVALS_MAX];
 static bool flight_id_seen[UINT8_MAX + 1u];
 static telemetry_passenger_t passengers[GUI_PASSENGER_CAPACITY];
 static gui_element_t pending_events[TELEMETRY_EVENT_CAPACITY];
@@ -158,6 +172,18 @@ static int32_t telemetry_find_flight_locked(uint8_t flight_id) {
 }
 
 /**
+ * @brief Finds a remembered arrival aircraft by flight identifier while holding the lock.
+ */
+static int32_t telemetry_find_aircraft_locked(uint8_t flight_id) {
+	for (uint8_t i = 0u; i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX; i++) {
+		if ((aircraft_arrivals[i].used == true) && (aircraft_arrivals[i].id == flight_id)) {
+			return (int32_t)i;
+		}
+	}
+	return -1;
+}
+
+/**
  * @brief Finds a passenger record by its run-unique identifier while holding the lock.
  */
 static int32_t telemetry_find_passenger_locked(uint16_t passenger_id) {
@@ -224,6 +250,10 @@ static size_t telemetry_build_snapshot(void) {
 	uint16_t element_count = 0u;
 
 	(void)pthread_mutex_lock(&telemetry_mutex);
+	snapshot_elements[element_count++] = (gui_element_t){
+		.type = GUI_ELEMENT_CAPABILITY,
+		.capability_mask = GUI_CAPABILITY_AIRCRAFT,
+	};
 	for (uint8_t i = 0u; i < GUI_FLIGHT_CAPACITY; i++) {
 		if (flights[i].active == false) {
 			continue;
@@ -231,13 +261,30 @@ static size_t telemetry_build_snapshot(void) {
 		snapshot_elements[element_count++] = (gui_element_t){
 			.type = GUI_ELEMENT_FLIGHT_CREATED,
 			.flight_id = flights[i].id,
-			.departure_tick = flights[i].departure,
+			.departure_tick = (uint16_t)flights[i].departure,
 		};
 		snapshot_elements[element_count++] = (gui_element_t){
 			.type = GUI_ELEMENT_FLIGHT_ASSIGNED,
 			.flight_id = flights[i].id,
 			.check_in_group = flights[i].group,
 			.gate = flights[i].group,
+		};
+		snapshot_elements[element_count++] = (gui_element_t){
+			.type = GUI_ELEMENT_AIRCRAFT_MOVED,
+			.flight_id = flights[i].id,
+			.aircraft_phase = flights[i].aircraft_phase,
+			.aircraft_duration_code = flights[i].aircraft_duration_code,
+		};
+	}
+	for (uint8_t i = 0u; i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX; i++) {
+		if (aircraft_arrivals[i].used == false) {
+			continue;
+		}
+		snapshot_elements[element_count++] = (gui_element_t){
+			.type = GUI_ELEMENT_AIRCRAFT_MOVED,
+			.flight_id = aircraft_arrivals[i].id,
+			.aircraft_phase = aircraft_arrivals[i].aircraft_phase,
+			.aircraft_duration_code = aircraft_arrivals[i].aircraft_duration_code,
 		};
 	}
 
@@ -285,7 +332,7 @@ static size_t telemetry_build_snapshot(void) {
 		.kind = GUI_PACKET_SNAPSHOT,
 		.count = element_count,
 		.seq = sequence++,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	for (uint16_t i = 0u; i < element_count; i++) {
@@ -319,7 +366,7 @@ static bool telemetry_send_updates(uint16_t count) {
 		.kind = GUI_PACKET_UPDATE,
 		.count = count,
 		.seq = sequence++,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	for (uint16_t i = 0u; i < count; i++) {
@@ -335,7 +382,7 @@ static bool telemetry_send_updates(uint16_t count) {
 static bool telemetry_send_heartbeat(void) {
 	gui_header_t header = {
 		.kind = GUI_PACKET_HEARTBEAT,
-		.tick = clock_get_tick_count(),
+		.tick = (uint16_t)clock_get_tick_count(),
 	};
 	gui_header_encode(packet, &header);
 	return telemetry_send(GUI_HEADER_SIZE);
@@ -597,12 +644,13 @@ telemetry_status_e telemetry_flight_created(const flight_t* flight) {
 		.id = flight->id,
 		.group = flight->lane_group_idx,
 		.departure = flight->departure_time,
+		.aircraft_phase = GUI_AIRCRAFT_AT_STAND,
 	};
 	flight_id_seen[flight->id] = true;
 	gui_element_t created = {
 		.type = GUI_ELEMENT_FLIGHT_CREATED,
 		.flight_id = flight->id,
-		.departure_tick = flight->departure_time,
+		.departure_tick = (uint16_t)flight->departure_time,
 	};
 	gui_element_t assigned = {
 		.type = GUI_ELEMENT_FLIGHT_ASSIGNED,
@@ -612,6 +660,12 @@ telemetry_status_e telemetry_flight_created(const flight_t* flight) {
 	};
 	telemetry_enqueue_locked(&created);
 	telemetry_enqueue_locked(&assigned);
+	gui_element_t aircraft = {
+		.type = GUI_ELEMENT_AIRCRAFT_MOVED,
+		.flight_id = flight->id,
+		.aircraft_phase = GUI_AIRCRAFT_AT_STAND,
+	};
+	telemetry_enqueue_locked(&aircraft);
 	pthread_mutex_unlock(&telemetry_mutex);
 	return TELEMETRY_STATUS_OK;
 }
@@ -829,6 +883,73 @@ telemetry_status_e telemetry_passenger_removed(const passenger_t* passenger,
 	}
 	pthread_mutex_unlock(&telemetry_mutex);
 	return status;
+}
+
+telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase,
+		tick_t planned_ticks) {
+	if ((flight == NULL) || (aircraft_phase > (uint8_t)GUI_AIRCRAFT_REMOVED)) {
+		return TELEMETRY_STATUS_INVALID;
+	}
+	if (pthread_mutex_lock(&telemetry_mutex) != 0) {
+		return TELEMETRY_STATUS_STATE_ERROR;
+	}
+	if (telemetry_initialised == false) {
+		pthread_mutex_unlock(&telemetry_mutex);
+		return TELEMETRY_STATUS_OK;
+	}
+
+	uint32_t duration_code = ((uint32_t)planned_ticks
+		+ (GUI_AIRCRAFT_DURATION_TICKS_PER_CODE - 1u))
+		/ GUI_AIRCRAFT_DURATION_TICKS_PER_CODE;
+	if (duration_code > (uint32_t)UINT8_MAX) {
+		duration_code = (uint32_t)UINT8_MAX;
+	}
+
+	if (flight->id >= FLIGHT_GENERATOR_ARRIVAL_ID_OFFSET) {
+		int32_t index = telemetry_find_aircraft_locked(flight->id);
+
+		if (aircraft_phase == GUI_AIRCRAFT_REMOVED) {
+			// Arrival aircraft leave the system at the gate: forget them so snapshots omit
+			// them (the update element below is the last word a live front end hears).
+			if (index >= 0) {
+				aircraft_arrivals[index].used = false;
+			}
+		} else {
+			if (index < 0) {
+				for (uint8_t i = 0u; (index < 0) && (i < TELEMETRY_AIRCRAFT_ARRIVALS_MAX);
+						i++) {
+					if (aircraft_arrivals[i].used == false) {
+						index = (int32_t)i;
+					}
+				}
+			}
+			if (index >= 0) {
+				aircraft_arrivals[index] = (telemetry_aircraft_t){
+					.used = true,
+					.id = flight->id,
+					.aircraft_phase = aircraft_phase,
+					.aircraft_duration_code = (uint8_t)duration_code,
+				};
+			}
+		}
+	} else {
+		const int32_t index = telemetry_find_flight_locked(flight->id);
+
+		if (index >= 0) {
+			flights[index].aircraft_phase = aircraft_phase;
+			flights[index].aircraft_duration_code = (uint8_t)duration_code;
+		}
+	}
+
+	gui_element_t element = {
+		.type = GUI_ELEMENT_AIRCRAFT_MOVED,
+		.flight_id = flight->id,
+		.aircraft_phase = aircraft_phase,
+		.aircraft_duration_code = (uint8_t)duration_code,
+	};
+	telemetry_enqueue_locked(&element);
+	pthread_mutex_unlock(&telemetry_mutex);
+	return TELEMETRY_STATUS_OK;
 }
 
 void telemetry_require_ok(telemetry_status_e status, const char* operation) {

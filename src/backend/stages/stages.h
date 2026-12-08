@@ -3,7 +3,9 @@
 #include "check_in.h"
 #include "gate.h"
 #include "passport.h"
+#include "runway.h"
 #include "security.h"
+#include "taxi.h"
 
 
 /* Every stage must hold all concurrent passengers across its lanes (SDD-17). */
@@ -49,3 +51,18 @@ bool stages_join_gate_feeder(flight_t* flight);
  * @note Call it after the simulation has returned and before telemetry is stopped.
  */
 void stages_deinit(void);
+
+/**
+ * @brief Initialises the aircraft stages (both taxi lanes and both runways) and starts their
+ * servers.
+ *
+ * @note Call it after stages_init() and before any flight is pushed onto an aircraft lane.
+ */
+void aircraft_stages_init(void);
+
+/**
+ * @brief Drains both aircraft paths, stops their servers and releases their lane resources.
+ *
+ * @note Call it after every flight that will fly has been pushed, and before stages_deinit().
+ */
+void aircraft_stages_deinit(void);

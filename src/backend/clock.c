@@ -1,5 +1,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <pthread.h>
 
@@ -22,7 +24,7 @@
 
 /* Private types ---------------------------------------------------------------------------------*/
 typedef struct {
-	uint16_t remaining_ticks;
+	tick_t remaining_ticks;
 	pthread_mutex_t mutex;
 	pthread_cond_t elapsed_condition;
 } alarm_t;
@@ -30,6 +32,7 @@ typedef struct {
 
 /* Private variables -----------------------------------------------------------------------------*/
 STATIC _Atomic tick_t tick_count = 0;
+static _Atomic bool tick_limit_enabled = true;
 static alarm_t alarms[ALARM_COUNT] = {0};
 
 
@@ -52,8 +55,22 @@ static void* clock_thread(void* params) {
 
 
 	while (true) {
-		(void)atomic_fetch_add_explicit(&tick_count, 1u, memory_order_relaxed);
-	
+		const tick_t now = (tick_t)(atomic_fetch_add_explicit(&tick_count, 1u,
+			memory_order_relaxed) + 1u);
+
+		if ((now == (tick_t)UINT16_MAX)
+				&& (atomic_load_explicit(&tick_limit_enabled, memory_order_relaxed)
+					== true)) {
+			/* Overflow safety: the next increment would wrap the 16-bit tick to 0 and
+			 * silently corrupt every deadline comparison in the system. Shut the process
+			 * down loudly instead (the run must fit the tick window, SAD-06). Buffered
+			 * event-log rows are flushed by exit(); in-memory arrival records are lost,
+			 * which is acceptable for a run that has already overrun its window. */
+			(void)fprintf(stderr,
+				"simulation tick limit reached (UINT16_MAX): shutting down before wrap\n");
+			exit(1);
+		}
+
 		for (int i = 0; i < ALARM_COUNT; i++) {
 			pthread_mutex_lock(&alarms[i].mutex);
 
@@ -76,6 +93,10 @@ static void* clock_thread(void* params) {
 
 
 /* Public functions ------------------------------------------------------------------------------*/
+void clock_set_tick_limit_enabled(bool enabled) {
+	atomic_store_explicit(&tick_limit_enabled, enabled, memory_order_relaxed);
+}
+
 void clock_init(void) {
 	pthread_attr_t thread_attr;
 	pthread_attr_init(&thread_attr);

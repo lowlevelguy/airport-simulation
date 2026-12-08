@@ -40,7 +40,7 @@ if (SIM_VALGRIND)
 	message(STATUS "Valgrind: ${SIM_VALGRIND_TOOL}")
 endif ()
 
-set(SIM_TEST_TIMEOUT 60 CACHE STRING "Per-test timeout in seconds")
+set(SIM_TEST_TIMEOUT 30 CACHE STRING "Per-test timeout in seconds" FORCE)
 # Extra environment for every test, e.g. "LD_PRELOAD=" to neutralise a
 # session-wide LD_PRELOAD that would otherwise load before the sanitizer runtime.
 set(SIM_TEST_ENV "" CACHE STRING "Extra environment for test invocations")
@@ -72,9 +72,19 @@ if (CMAKE_C_COMPILER_ID STREQUAL "GNU")
 	)
 endif ()
 
+# ---- Front end --------------------------------------------------------------------
+# A separate executable that needs raylib, so it is opt-in.
+option(SIM_BUILD_GUI "Build the GUI front end (fetches raylib)" OFF)
+
 # ---- Targets ----------------------------------------------------------------------
 set(SIM_BACKEND_SOURCES
 	src/backend/main.c
+	src/backend/aircraft.c
+	src/backend/arrival_flight.c
+	src/backend/arrival_random.c
+	src/backend/arrival_passenger.c
+	src/backend/arrival_passport.c
+	src/backend/arrival_simulation.c
 	src/backend/clock.c
 	src/backend/event_log.c
 	src/backend/flight.c
@@ -90,8 +100,10 @@ set(SIM_BACKEND_SOURCES
 	src/backend/stages/gate.c
 	src/backend/stages/passport.c
 	src/backend/stages/security.c
+	src/backend/stages/runway.c
 	src/backend/stages/stage.c
 	src/backend/stages/stages.c
+	src/backend/stages/taxi.c
 	src/backend/telemetry.c
 	src/gui_protocol.c
 )
@@ -103,4 +115,8 @@ target_link_libraries(${PROJECT_NAME} PRIVATE sim_warnings Threads::Threads m)
 if (BUILD_TESTING)
 	enable_testing()
 	add_subdirectory(tests)
+endif ()
+
+if (SIM_BUILD_GUI)
+	add_subdirectory(src/frontend)
 endif ()

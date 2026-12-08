@@ -32,8 +32,58 @@ static uint32_t xorshift32(void) {
 	return new;
 }
 
+/**
+ * @brief Advances one xorshift32 state.
+ */
+static uint32_t random_xorshift_state(uint32_t* state) {
+	uint32_t value = *state;
+
+	value ^= value << 13;
+	value ^= value >> 17;
+	value ^= value << 5;
+	*state = value;
+	return value;
+}
+
 
 /* Public functions ------------------------------------------------------------------------------*/
+void random_stream_init(random_stream_t* stream, uint32_t stream_seed) {
+	assert(stream != NULL);
+	stream->state = (stream_seed == 0u) ? 0x6D2B79F5u : stream_seed;
+}
+
+uint32_t random_stream_derive_seed(uint32_t master_seed, uint32_t domain_id,
+		uint32_t item_id) {
+	uint32_t value = master_seed ^ (domain_id * 0x9E3779B9u) ^ (item_id * 0x85EBCA6Bu);
+	value ^= value >> 16;
+	value *= 0x7FEB352Du;
+	value ^= value >> 15;
+	value *= 0x846CA68Bu;
+	value ^= value >> 16;
+	return (value == 0u) ? 0x6D2B79F5u : value;
+}
+
+uint32_t random_stream_next(random_stream_t* stream) {
+	assert(stream != NULL);
+	return random_xorshift_state(&stream->state);
+}
+
+uint32_t random_stream_uniform_uint(random_stream_t* stream, uint32_t upper_bound) {
+	assert(stream != NULL);
+	assert(upper_bound > 0u);
+	return random_stream_next(stream) % upper_bound;
+}
+
+float random_stream_exp(random_stream_t* stream, float mean, float cap) {
+	assert(stream != NULL);
+	assert(mean > 0.0f);
+	assert(cap > 0.0f);
+	const uint32_t value = random_stream_next(stream);
+	const float uniform = (float)(value - 1u) / (float)UINT32_MAX;
+	const float sample = -mean * logf(1.0f - uniform);
+	return (sample > cap) ? cap : sample;
+}
+
 float random_exp(float mean, float cap) {
 	assert(cap > 0);
 
