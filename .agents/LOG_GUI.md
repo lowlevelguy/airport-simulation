@@ -7,6 +7,48 @@ changed and the reasoning behind decisions that are not obvious from the files.
 
 ---
 
+## 2026-12-07 — Shared constants moved into the protocol header
+
+`gui_protocol.h` now holds what both sides must agree on (protocol gaps 1, 6 and 7): the stage
+numbers (`gui_stage_e`), flights, gates and lanes per stage, the deadlines `GUI_T_CHECKIN_OPEN`,
+`GUI_T_CHECKIN_CLOSE`, `GUI_T_BOARD_OPEN`, `GUI_T_GATE_CLOSE`, `GUI_TICKS_PER_MIN`, and
+`GUI_SOCKET_PATH`. The front end's own copies were removed (and the static assert that kept two
+copies of the check-in deadline equal). GUI build on the Memory platform: no warnings, 30 of 30
+tests pass.
+
+- **Snapshots and walking-in passengers (gap 11):** a snapshot sends `PASSENGER_CREATED` for
+  passengers created but not yet routed, as agreed earlier ("publish created passengers as long as
+  they haven't been routed yet"), so they are not removed as absent. The store already handled it.
+- **Counters (gap 3):** accepted as "seen by this front end", the back end has its own metrics.
+- **Open, waiting for the user:** `N` on the wire (a `FLIGHT_SIZE` element), and the rule that a
+  passenger stays in its lane on the wire until it leaves (gaps 2, 4 and 5).
+
+---
+
+## 2026-12-07 — Plans reconciled with the protocol
+
+Documentation only. `plan.md` section 7 and `frontend-plan.md` section 6 still described the old
+design (hello and handshake, full-state messages, service-start events with a duration, an aircraft
+record contract); they now follow the protocol decisions of section 6 of the broad plan.
+
+- **Front-end model:** built from update and snapshot packets; flight state, `N`, the counts and
+  every discrete event (stage exit and entry, boarding, miss) are **derived by the front end**.
+  Counts are therefore "since the front end connected".
+- **Simulation speed is estimated** from packet ticks against the front end's clock; the protocol
+  does not carry it. The service progress bar is always the indeterminate busy pulse, because
+  durations are not on the wire.
+- **Aircraft** are proposed as a location per aircraft (ID = flight ID, no rotation, runway
+  occupancy and strips derived), not records with durations. Capability bits become a snapshot
+  state variable, treated as clear until received. Neither is on the wire yet.
+- **Settled in the broad plan's open items:** no transit location (the front end animates the walk,
+  the back end subtracts it from service time); message list settled except aircraft and arrivals.
+- **Checked:** GUI build on the Memory platform and all 14 tests pass after merging the `src/frontend`
+  rename; `gui_checks.py` passes.
+- **Merged with the front end implementation** pushed to `gui` by the orchestrated agent in the
+  meantime (next entry); this entry's build and test check was run on the scaffold before that merge.
+
+---
+
 ## 2026-12-06 — Front end implemented (modules, transport, feed, views)
 
 Built by an orchestrator with implementer subagents on disjoint files, merged into `gui` one

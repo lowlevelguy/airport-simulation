@@ -92,7 +92,7 @@ STATIC const char* const hud_tabs[GUI_VIEW_COUNT] = {
 };
 
 STATIC const char* const hud_stage_names[GUI_STAGE_COUNT] = {
-	"CHECK-IN", "PASSPORT", "SECURITY", "LOUNGE", "BOARDING",
+	"CHECK-IN", "PASSPORT", "SECURITY", "LOUNGE", "BOARDING", "DEPLANE",
 };
 
 STATIC const char hud_legend_letters[GUI_FLIGHTS] = {'A', 'B', 'C', 'D'};
@@ -199,11 +199,11 @@ STATIC void hud_top_bar(gui_app_t* app) {
 		break;
 	}
 
-	// Tabs: 6 and 7 are disabled (no aircraft or arrival elements on the wire): dimmed, no hit box
+	// Tabs: 6 and 7 are enabled only by their snapshot capabilities: dimmed, no hit box, otherwise
 	int32_t x = HUD_TABS_X;
 	for (int32_t i = 0; i < (int32_t)GUI_VIEW_COUNT; i++) {
 		int32_t w = gui_text_width(hud_tabs[i]) + HUD_TAB_PAD;
-		bool enabled = i < GUI_VIEWS_ENABLED;
+		bool enabled = gui_view_enabled(app, (gui_view_e)i);
 		bool active = (int32_t)app->view == i;
 		uint32_t fill = (active == true) ? GUI_SLATE_D : GUI_INK;
 		uint32_t frame = (active == true) ? GUI_CREAM : GUI_SLATE_D;
@@ -226,7 +226,7 @@ STATIC void hud_top_bar(gui_app_t* app) {
 		x += w + HUD_TAB_GAP;
 	}
 
-	// Departure counters (the arrivals counters wait for the ARRIVALS capability)
+	// Departure counters (arrivals counters are drawn by the views themselves)
 	uint32_t pax = 0;
 	uint32_t boarded = 0;
 	uint32_t missed = 0;
@@ -460,7 +460,7 @@ STATIC void hud_inspect_pax(const gui_app_t* app, char* line, size_t max_chars, 
 		if (ticks < 0) {
 			ticks = 0;
 		}
-		int32_t secs = (ticks * SIMULATION_MS_PER_TICK) / 1000;
+		int32_t secs = (ticks * (int32_t)SIMULATION_MS_PER_TICK) / 1000;
 		(void)snprintf(field, sizeof(field), "WAIT %d:%02d", (int)(secs / 60), (int)(secs % 60));
 		(void)hud_append(line, max_chars, field);
 	}

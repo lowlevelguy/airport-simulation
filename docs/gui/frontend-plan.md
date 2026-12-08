@@ -6,6 +6,8 @@ Status: detailed design for the front-end ("game"-like) executable, building upo
 
 **Revision.** Revised on 2026-12-03 after a critical review. Every geometric claim below is asserted by `.agents/tools/gui_mockup.py`, which also renders the wireframes in [`mockups/`](mockups/); colour and capacity claims are asserted by `.agents/tools/gui_checks.py`. If this text and those scripts disagree, fix the one that is wrong.
 
+**Revision 2026-12-07.** Section 6 reconciled with the protocol decisions of the broad plan (no hello, snapshots instead of full states, derived events, estimated speed, aircraft by location).
+
 **Revision 2026-12-04.** Added plane traffic and arrivals (views `6` and `7`, the arrivals strip and airfield pills on the map, arrival cards, eight flight-tag patterns and the capability-driven contract of 6.3). Iteration 1 leaves both out of scope, but the GUI plan is independent of that: both are drawn only when the back end reports them.
 
 ---
@@ -236,7 +238,7 @@ The Global Map reads **left to right**, matching the passenger pipeline.
 
 **Concourses as flow meters.** The chevrons scroll at a speed proportional to the throughput measured over a sliding one-second real-time window of reported stage-exit events, and stand still when the stage is idle. This replaces the earlier per-passenger "courier" dots, which moved a dot along a `16 px` corridor in `300 ms` while the destination counter had already changed. That implied a transit the back end does not model. A measured rate is honest and still conveys flow. Per-passenger transit is revisited only if the back end gets a simulated transit delay (open item in [the broad plan](plan.md#8-risks-and-open-items)).
 
-**Apron.** With the `AIRCRAFT` capability (6.2) each stand shows the real occupancy: the aircraft that the back end reports at that stand, its flight tag and its label, and an empty stand when none is there. Without the capability the aircraft is **scenery** (section 5.2): a plane is shown while the flight slot is active and the stand is empty otherwise, and nothing about it is claimed.
+**Apron.** With the `AIRCRAFT` capability (6.3) each stand shows the real occupancy: the aircraft that the back end reports at that stand, its flight tag and its label, and an empty stand when none is there. Without the capability the aircraft is **scenery** (section 5.2): a plane is shown while the flight slot is active and the stand is empty otherwise, and nothing about it is claimed.
 
 **Airfield summary (rows `0..1` above the stands, columns `27..30`).** A pill `RWY BUSY` or `RWY FREE`, with a **filled square when occupied and a hollow one when free** (shape, not colour), and a second pill `APP2 HLD1`: aircraft on approach and aircraft holding for the runway. These are the two numbers that tell the viewer, from any view's map, whether the runway is the bottleneck. Clicking the apron opens the airfield view.
 
@@ -330,7 +332,7 @@ A column of `n` sprites at vertical pitch `p` occupies `(n - 1) * p + 16` pixels
 | Gate waiting area (`4` columns) | `4 x 192 px` | `68` | `50` |
 
 - **Overflow:** when the queue exceeds the capacity, the last slot shows an exact `+N` pill (Slate Dark with Cream text, `10 px` high) and `capacity - 1` sprites. The boarding queue (worst case `40`) and waiting area (worst case `60`) never overflow at `N <= 60`, so there the pill is only a safety net.
-- **New arrivals.** A passenger who joins a lane appears at the lane's entrance and walks to the tail slot at a speed capped so that the walk takes at most `250 ms`. After a resynchronisation the passenger snaps to the slot.
+- **New arrivals.** A passenger who joins a lane appears at the lane's entrance and walks to the tail slot at a speed capped so that the walk takes at most `250 ms`. A passenger first seen in a snapshot, or whose step is larger than one (rule 2), snaps to the slot.
 - **Hit-testing** resolves overlaps in favour of the passenger drawn last (front-most), and is covered by `test_gui_layout`.
 
 ### 4.6 Persistent HUD and Bitmap Typography
@@ -404,7 +406,7 @@ At `80x`, check-in takes `3.75 s` of real time, passport `2.25 s`, security `0.2
 4. **Exit ghosts (`180 ms`)**: a passenger who leaves a lane after service walks up `16 px` (one tile, back-facing, with the gait) with a green check while fading, without holding the logical slot. At the peak rate (`48` ghosts per second across boarding and security) about `9` are alive at once, so `MAX_GHOSTS = 128` is ample.
 5. **Flow chevrons** on the concourses (4.3), driven by measured throughput.
 6. **Missed passengers.** On becoming missed a passenger flashes red for `600 ms`, and from then on keeps the **persistent** grey tag and red `!` mark (3.3) for as long as they are visible. What happens to a missed passenger (kept in the shared lines until the exit of security, then sent back, and the turned-away check-in leftovers) is a back-end decision still open on `iteration-1`. This plan only requires that the model exposes a missed flag and the stage the passenger is in, and the visuals follow from that.
-7. **Service progress.** The service time of each passenger is drawn from an exponential distribution, so progress cannot be shown honestly unless the back end reports the drawn duration. **If the service-start event carries a duration, the bar shows true progress; otherwise it shows an indeterminate busy pulse, never a fake fill.** Boarding takes `125 ms`, so there the bar is replaced by a scan flash.
+7. **Service progress.** The service time of each passenger is drawn from an exponential distribution, so progress cannot be shown honestly unless the back end reports the drawn duration. **The protocol does not carry it, so the bar shows an indeterminate busy pulse, never a fake fill** (a later protocol that adds the duration would allow true progress). Boarding takes `125 ms`, so there the bar is replaced by a scan flash.
 8. **Health states.** If the model reports `CLOCK_STALLED` (amber) or `BACKEND_LOST` (red) the top bar pill changes and a status chip appears without clearing the last known scene.
 9. **Flashing** never exceeds `1 Hz`, well under the `3 Hz` limit that accessibility guidelines set for flashing content.
 10. **Time base.** The simulated tick shown on screen is extrapolated from the last heartbeat and the reported speed; the model must therefore carry the speed.
@@ -414,7 +416,7 @@ At `80x`, check-in takes `3.75 s` of real time, passport `2.25 s`, security `0.2
     - **Minimum motion.** Two step frames take `140 ms`, which is why the slot easing is `140 ms` and not the earlier `100 ms`. At boarding a slot opens every `125 ms`, shorter than the easing, so the queue stays in continuous motion, which is the honest look for `8` passengers per second.
     - **Where the legs can be seen.** The legs are the lower rows of the sprite (`12..15`). At the `11 px` queue pitch the passenger behind covers them, so the gait is visible only while the pitch is at least `14 px`: in lanes of up to `14` (check-in), `13` (passport) and `12` (security) passengers, for the last passenger of any queue, and on every entry and exit walk (free-standing). In denser queues and in the boarding serpentine the motion is carried by the back-facing frame and the easing instead. Raising the pitch during a move was considered and rejected, because it would make the queue jump.
 
-12. **Aircraft motion.** An aircraft record carries a **phase** (`APPROACH`, `LANDING`, `TAXI_IN`, `AT_STAND`, `PUSHBACK`, `TAXI_OUT`, `HOLD`, `TAKEOFF`), the tick at which it began and, when the back end sends it, the **planned duration**. The drawn position is `route(phase, (tick - start) / duration)`, clamped to the end of the phase, and the next phase event moves the aircraft on (an early event eases the sprite on in at most `300 ms`; a late one leaves it waiting at the end of its phase). At `80x` an illustrative landing roll of `60` simulated seconds lasts `0.75 s` real, a taxi `3.75 s`, a pushback `2.25 s`, a take-off roll `0.56 s` and an approach `7.5 s` (asserted to be at least `20` frames so the motion reads). **Without a planned duration** (capability `AIRCRAFT` but not `AIRCRAFT_TIMING`) the aircraft is drawn in **stepped mode**: it hops between the fixed positions of each phase (stand, taxilane, connector, runway) with a `300 ms` ease on each event, and does not pretend to move between them. The runway square is filled exactly while a `LANDING` or `TAKEOFF` aircraft is reported.
+12. **Aircraft motion.** An aircraft is reported in a **phase** (`APPROACH`, `LANDING`, `TAXI_IN`, `AT_STAND`, `PUSHBACK`, `TAXI_OUT`, `HOLD`, `TAKEOFF`), the tick at which it began (the tick of the packet that reported the change) and, if the back end ever sends it, a **planned duration** (the aircraft elements are not defined yet, see 6.3). The drawn position is `route(phase, (tick - start) / duration)`, clamped to the end of the phase, and the next phase event moves the aircraft on (an early event eases the sprite on in at most `300 ms`; a late one leaves it waiting at the end of its phase). At `80x` an illustrative landing roll of `60` simulated seconds lasts `0.75 s` real, a taxi `3.75 s`, a pushback `2.25 s`, a take-off roll `0.56 s` and an approach `7.5 s` (asserted to be at least `20` frames so the motion reads). **Without a planned duration** (capability `AIRCRAFT` but not `AIRCRAFT_TIMING`) the aircraft is drawn in **stepped mode**: it hops between the fixed positions of each phase (stand, taxilane, connector, runway) with a `300 ms` ease on each event, and does not pretend to move between them. The runway square is filled exactly while a `LANDING` or `TAKEOFF` aircraft is reported.
 13. **Arrivals motion.** Arriving passengers use the same rules as departures, mirrored: they appear at the door of their flight and walk to the tail of their lane (`<= 250 ms`, rule 3), ease down the lane (rule 2, `140 ms`), and leave through the booth bottom and the curb door as a ghost (rule 4) that walks **down** `16 px`, front-facing, while fading. Deplaning is a stream of spawn events at the door, never a bar that fills.
 
 ---
@@ -444,7 +446,7 @@ assets/
 tests/
 └── gui/
     ├── test_gui_layout.c   # Capacity table, slot coordinates, hit-testing, window mapping
-    ├── test_gui_anim.c     # Pool bounds, easing, entry walk, ghost expiry, resync snapping
+    ├── test_gui_anim.c     # Pool bounds, easing, entry walk, ghost expiry, size rule and snapping
     ├── test_gui_hud.c      # Countdown rounding, bar segments, banner FIFO, card stats
     └── test_gui_golden.c   # Every view rendered on the Memory platform, compared with goldens
 ```
@@ -458,32 +460,33 @@ Each frame on the main thread begins with a single lock-copy-unlock call into th
 bool gui_model_read_snapshot(gui_snapshot_t *out_snapshot);
 ```
 
-"Snapshot" here means **the consistent copy the render loop takes of the model each frame, plus the events accumulated since the previous read**. It is not the protocol's full-state message; the model is updated continuously by events and corrected by full states. `out_snapshot` points to a **file-scope `STATIC` struct** (respecting `-Wstack-usage=1024`) holding:
+"Snapshot" here means **the consistent copy the render loop takes of the model each frame, plus the events accumulated since the previous read**. It is not the protocol's snapshot packet: the model is updated by update packets and replaced by snapshot packets (see [the broad plan](plan.md#6-back-end-contract)). `out_snapshot` points to a **file-scope `STATIC` struct** (respecting `-Wstack-usage=1024`) holding:
 
-- the extrapolated simulation tick, the simulation speed and a connection and clock health enum;
+- the extrapolated simulation tick, the simulation speed (**estimated** by the front end from the ticks of the packets against its own clock, since the protocol does not carry it), and a connection and clock health enum (from the packets and the heartbeats);
 - `4` flight records (run-unique ID, slot, departure tick, state, `N`, and the counts `checked_in`, `boarded`, `missed_checkin`, `missed_gate`);
-- `12` check-in, `6` passport, `4` security and `4` boarding lane records, each with the in-service passenger and the **ordered list of queued passenger slot indices**;
+- `12` check-in, `6` passport, `4` security and `4` boarding lane records, each with the **ordered list of queued passenger IDs** (queue order is arrival order into the lane, and the head is the passenger in service);
 - `4` gate waiting area index lists (up to `60` each);
-- a **single passenger table** of `240` entries (run-unique ID, flight slot, stage, lane, missed flag).
-- a ring of discrete events since the last read (stage entry and exit, service start with optional duration, deadline and missed events);
-- when the capabilities of 6.3 are present: up to `4` arriving flight records, up to `8` aircraft records, the runway record, and the arrival lane records (`6` passport lanes), with the passenger table sized for departing **and** arriving passengers.
+- a **single passenger table** of `240` entries (run-unique `u16` ID, flight ID or *unknown*, stage, lane, and the missed flag, which the front end sets itself: a removal from the boarding lane is a boarding, any other removal is a missed flight or a departure from the airport, judged from the last location and the flight's state).
+- a ring of discrete events since the last read, **derived by the front end from the updates it applies** (a move is a stage exit plus an entry; the protocol has no event messages);
+- when the capabilities of 6.3 are present (their elements are not defined on the wire yet): up to `4` arriving flight records, up to `8` aircraft records, the runway record, and the arrival lane records (`6` passport lanes), with the passenger table sized for departing **and** arriving passengers.
 
 **One source of truth.** The lane records hold *indices into the passenger table*, and the table holds the attributes. The first draft repeated stage, lane and status in both places, which lets them disagree.
 
 **The event ring only carries animation.** If the render loop falls behind and the ring overflows, events are dropped and animations are skipped. State is never lost, because it is read from the model.
 
-**What the front end needs from the back end and the protocol** (to be added to [the contract](plan.md#6-back-end-contract)):
+**What the front end takes from the protocol** (settled, see [the broad plan](plan.md#6-back-end-contract)):
 
-- **Run-unique passenger and flight IDs.** The current code uses `uint8_t` IDs that are live pool indices; the GUI tracks sprites over time, so it needs an ID that is not reused while the passenger can still be on screen.
-- **Maxima from a shared header**, not hard-coded literals: lanes per stage, flights, `N` maximum. The layouts above are hand-fitted to `12 / 6 / 4 / 4` lanes and `4` flights, so a `_Static_assert` ties them to the shared constants and unused lanes are drawn inactive.
-- **Service-start events with the drawn duration** (5.3, rule 7), and the simulation speed in the heartbeat or hello.
-- **Stage parameters are not needed.** No visual requires the mean service times, so the front end does not duplicate them.
+- **Run-unique IDs:** a `u16` passenger ID and a `u8` flight ID, so that the front end can track sprites over time.
+- **Maxima from a shared header** (`src/gui_protocol.h` and the back end's own constants), not hard-coded literals: lanes per stage, flights, `N` maximum. The layouts above are hand-fitted to `12 / 6 / 4 / 4` lanes and `4` flights, so a `_Static_assert` ties them to the shared constants and unused lanes are drawn inactive.
+- **A moved passenger arrives instantly;** the front end animates the walk with its own times (the back end subtracts the walk time from the service time), and measures the animation step against the stage the passenger is walking toward (5.3, rule 2).
+- **Stage parameters and service durations are not needed.** No visual requires the mean service times, so the front end does not duplicate them.
+- **Unknown flight:** a passenger first seen in a snapshot gets its flight from the check-in group or the gate it stands in, and otherwise wears the reserved ninth tag pattern (3.2).
 
 ### 6.3 Plane Traffic and Arrivals: What the Back End Would Report
 
 Iteration 1 models neither (it covers departing passengers only, with mocked departure times). The GUI is developed independently of that, so the front end is written against a **contract that the future model satisfies**, and the contract is *proposed* (it goes into [the broad plan](plan.md#6-back-end-contract) as an addition, and the back end team confirms or changes it).
 
-**Capabilities.** The hello reply (or the first full state) carries a bit mask. The front end draws only what a set bit permits:
+**Capabilities.** There is no hello, so the bit mask is a state variable carried in snapshots (its element is not defined yet, like every aircraft and arrival element); until it is received every bit counts as clear. The front end draws only what a set bit permits:
 
 | Bit | Meaning | Without it |
 | --- | --- | --- |
@@ -491,13 +494,13 @@ Iteration 1 models neither (it covers departing passengers only, with mocked dep
 | `AIRCRAFT_TIMING` | Aircraft phase records carry a planned duration | Aircraft are drawn in stepped mode (5.3, rule 12) |
 | `ARRIVALS` | Arriving flights and arrival lane records are reported | Tab `7` is disabled, the arrivals strip and the top-bar arrivals counters are hidden |
 
-**Aircraft record** (up to `8`): run-unique ID, the flight it serves (ID and direction), phase, phase start tick, planned phase duration (optional) and the stand index when at a stand. **Runway record:** occupant aircraft ID or none, and the approach and holding queues as ordered lists of aircraft IDs. The runway is the shared resource; the record keeps the front end from inferring occupancy.
+**Aircraft (proposal, not on the wire yet).** Following the passenger protocol, an aircraft is reported by its **location** and not by a record of phases and durations: `APPROACH`, `LANDING_ROLL`, `TAXI_IN`, `STAND`, `PUSHBACK`, `TAXI_OUT`, `HOLD`, `TAKEOFF_ROLL` and `GONE`, plus the stand when at a stand. An aircraft is one-to-one with its flight (its ID is the flight ID, no rotation), so it needs no creation element. The runway occupant is the aircraft in `LANDING_ROLL` or `TAKEOFF_ROLL`, and the approach and holding strips are the aircraft in `APPROACH` and `HOLD` in the order they entered, so no runway record is needed. A planned duration is dropped unless the back end can supply it; without it the aircraft is drawn in stepped mode (5.3, rule 12). The model itself is not designed yet: whether the taxilane is a shared resource, the runway ordering policy and the timing parameters are still to be decided.
 
 **Arrival lane records** use the same layout as departure lane records, plus a `direction` field (departing or arriving), so the views are data-driven: lanes come from the stream (bounded by a shared maximum, `6` here) and unused lanes are drawn inactive. **Arriving flight records** mirror departing ones: ID, slot (`4..7`), scheduled arrival tick, state (`INBOUND`, `LANDING`, `LANDED`, `DEPLANE`, `DONE`), `N`, and counts `deplaned`, `in_passport`, `exited`. **Arriving passengers** are table entries with a direction flag and the stages `DEPLANE`, `PASSPORT`, `EXIT`.
 
 **Decisions this leaves to the back end** (the front end works with either answer): whether arriving passengers share the six departure passport booths or have their own lanes (if shared, the passport view also draws arriving passengers walking down, with the left-hand tag, and the arrivals view drops the passport zone); and whether an airframe that arrives is the one that departs (a *rotation*, in which case the aircraft record links the two flights and the stand state word shows `STAND` between them). Baggage is settled: none is modelled, for departing or arriving passengers. The suitcases and backpacks on passenger sprites and the check-in conveyor are scenery and identity cues, not state, and nothing is counted or shown moving through them.
 
-**Developing without the back end.** The front end gets a **synthetic feed**: a small test program that emits the proposed records for a scripted scenario (arrivals, a taxi, a landing, a hold) over the socket, so views `6` and `7` can be built, tested and demonstrated before the model exists. While the synthetic feed is connected the top bar shows a **`SIM FEED`** pill instead of `LIVE`, so that scripted traffic is never mistaken for the real thing (the honesty pillar applies to the demo too).
+**Developing without the back end.** The front end gets a **synthetic feed**: a small test program that emits the proposed aircraft and arrival elements (defined by the feed alone, since the protocol does not have them yet) for a scripted scenario (arrivals, a taxi, a landing, a hold) over the real datagram socket, so views `6` and `7` can be built, tested and demonstrated before the model exists. While the synthetic feed is connected the top bar shows a **`SIM FEED`** pill instead of `LIVE`, so that scripted traffic is never mistaken for the real thing (the honesty pillar applies to the demo too).
 
 ### 6.4 Static Memory and `STYLES.md` Compliance
 
@@ -527,7 +530,7 @@ Aligned with [the broad GUI plan](plan.md#1-process), implementation proceeds in
 - **Asset contents are unverified** (3.1): characters, doors, vehicles, conveyors, numerals and the outline colour. This is the biggest risk to the "mostly public assets" plan, and the audit gate exists for it.
 - **Font** (4.6): acceptance test pending.
 - **Inter-stage transit** and the **send-back and turn-away visuals** wait for back-end decisions (see [the broad plan](plan.md#8-risks-and-open-items)). The flow chevrons and the persistent missed marker are written so that neither decision invalidates them.
-- **Protocol additions** (6.2): run-unique IDs, shared maxima, service duration and speed in the stream.
+- **Protocol:** the header and the passenger and flight elements are settled (plan.md, section 6). Not carried: the simulation speed (estimated by the front end), service durations (the front end animates with its own times), the capability bits, and every aircraft and arrival element. Shared maxima come from a header.
 - **Aircraft** are scenery until the aircraft model exists (the `AIRCRAFT` capability, 6.3); the stand art is a placeholder with a fixed size.
 - **Plane traffic and arrivals contract** (6.3) is a proposal. Open back-end questions: shared or separate passport booths, rotation of airframes, the runway policy (one shared runway is assumed) and the number of active arriving flights (`4` is assumed, to fit the livery slots `4..7`).
 - **Downward-lane motion cue.** In a compressed arrivals lane a walking passenger shows the front frames, so the gait is the only cue and it is covered at the `11 px` pitch. If a playtest finds this unreadable, a one-pixel lean frame is the fallback.

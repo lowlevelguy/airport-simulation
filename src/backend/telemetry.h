@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "arrival_passenger.h"
 #include "event_log.h"
 #include "flight.h"
 #include "passenger.h"
@@ -97,6 +98,23 @@ telemetry_status_e telemetry_passenger_removed(const passenger_t* passenger,
  */
 telemetry_status_e telemetry_aircraft_moved(const flight_t* flight, uint8_t aircraft_phase,
 		tick_t planned_ticks);
+
+/**
+ * @brief Adds an arriving passenger to the observer state (wire only; no CSV row — the
+ * arriving consumer writes those itself).
+ */
+telemetry_status_e telemetry_arrival_passenger_created(const arrival_passenger_t* passenger);
+
+/**
+ * @brief Records an arriving passenger entering a lane (DEPLANE by gate, or PASSPORT).
+ */
+telemetry_status_e telemetry_arrival_passenger_moved(const arrival_passenger_t* passenger,
+		uint8_t stage, uint8_t lane);
+
+/**
+ * @brief Records an arriving passenger leaving the system (exited landside).
+ */
+telemetry_status_e telemetry_arrival_passenger_removed(const arrival_passenger_t* passenger);
 
 /**
  * @brief Logs a telemetry failure and aborts when an observation was not recorded.

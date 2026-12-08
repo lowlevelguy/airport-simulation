@@ -156,15 +156,15 @@ static bool harness_options(int argc, char** argv) {
 /* Public functions ----------------------------------------------------------*/
 int main(int argc, char** argv) {
 	if (argc < 4) {
-		fprintf(stderr, "usage: %s OUTPUT.png VIEW(1-5) AT_MS [--lanes] [--highlight MASK]"
+		fprintf(stderr, "usage: %s OUTPUT.png VIEW(1-7) AT_MS [--lanes] [--highlight MASK]"
 			" [--pin KIND ID]\n", argv[0]);
 		return 2;
 	}
 
 	unsigned long view = strtoul(argv[2], NULL, 10);
 	uint32_t at_ms = (uint32_t)strtoul(argv[3], NULL, 10);
-	if ((view < 1u) || (view > (unsigned long)GUI_VIEWS_ENABLED)) {
-		fprintf(stderr, "gui_view_harness: VIEW must be 1 to %d\n", GUI_VIEWS_ENABLED);
+	if ((view < 1u) || (view > (unsigned long)GUI_VIEW_COUNT)) {
+		fprintf(stderr, "gui_view_harness: VIEW must be 1 to %d\n", (int)GUI_VIEW_COUNT);
 		return 2;
 	}
 

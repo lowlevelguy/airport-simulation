@@ -658,7 +658,7 @@ static void test_ghost_pool_is_bounded(void) {
 	gui_anim_sprite_t s = {0};
 	int32_t attempts = 0;
 
-	// Frames of 0 ms, so no ghost ages out: 30 head exits per round, 150 in all
+	// Frames of 0 ms, so no ghost ages out: 34 head exits per round, 170 in all
 	for (uint16_t rnd = 0; rnd < 5u; rnd++) {
 		int32_t i = 0;
 		for (uint8_t st = 0; st < (uint8_t)GUI_STAGE_COUNT; st++) {
@@ -680,7 +680,7 @@ static void test_ghost_pool_is_bounded(void) {
 		attempts += i;
 	}
 
-	TEST_ASSERT_EQUAL_INT32(150, attempts);
+	TEST_ASSERT_EQUAL_INT32(170, attempts);
 	TEST_ASSERT_EQUAL_INT32(GUI_MAX_GHOSTS, ghosts_alive());
 }
 

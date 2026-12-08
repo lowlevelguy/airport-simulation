@@ -32,6 +32,22 @@
 #define GUI_MAX_SNAPSHOT_ELEMENTS \
 	(GUI_PASSENGER_CAPACITY + (3u * GUI_FLIGHT_CAPACITY) + 8u + 1u)
 
+// The airport as the wire sees it. Both sides include this header, so the stage numbers, the lane
+// counts, the deadlines and the socket path cannot drift apart.
+#define GUI_FLIGHTS				4		// active departing flights = gates = tag slots 0..3
+#define GUI_GATES				4
+#define GUI_CHECKIN_LANES		12		// 3 per flight: lanes 3 * group .. 3 * group + 2
+#define GUI_PASSPORT_LANES		6
+#define GUI_SECURITY_LANES		4
+
+// Deadlines of a flight, in ticks before its scheduled departure (iteration 1 plan, SRS 5.3)
+#define GUI_TICKS_PER_MIN		((int32_t)(60000 / SIMULATION_MS_PER_TICK))	// 120
+#define GUI_T_CHECKIN_OPEN		((int32_t)(180 * GUI_TICKS_PER_MIN))
+#define GUI_T_CHECKIN_CLOSE		((int32_t)(60 * GUI_TICKS_PER_MIN))
+#define GUI_T_BOARD_OPEN		((int32_t)(40 * GUI_TICKS_PER_MIN))
+#define GUI_T_GATE_CLOSE		((int32_t)(15 * GUI_TICKS_PER_MIN))
+
+
 
 /* Types -----------------------------------------------------------------------------------------*/
 typedef enum {
@@ -59,6 +75,12 @@ typedef enum {
 
 /* Capability bits carried by GUI_ELEMENT_CAPABILITY (snapshot only; absent means none set). */
 #define GUI_CAPABILITY_AIRCRAFT	(1u << 0)
+#define GUI_CAPABILITY_ARRIVALS	(1u << 1)
+
+/* Flight identifiers at or above this offset are arriving flights (the back end assigns them
+ * from the aircraft arrival schedule); the front end uses it to tell arriving passengers from
+ * departing ones in PASSENGER_CREATED elements. */
+#define GUI_ARRIVAL_FLIGHT_ID_OFFSET	(128u)
 
 /**
  * Aircraft phase, carried by GUI_ELEMENT_AIRCRAFT_MOVED. Each value is a real back-end state
@@ -93,8 +115,14 @@ typedef enum {
 	GUI_STAGE_SECURITY = 2,
 	GUI_STAGE_GATE_WAITING = 3,
 	GUI_STAGE_BOARDING = 4,
+	GUI_STAGE_DEPLANE = 5,		// arriving passengers leaving their aircraft; lane = gate
+	GUI_STAGE_COUNT,
 	GUI_STAGE_NONE = 0xFF,
 } gui_stage_e;
+
+/* The front end's older names for the same wire stages. */
+#define GUI_STAGE_CHECKIN	GUI_STAGE_CHECK_IN
+#define GUI_STAGE_LOUNGE	GUI_STAGE_GATE_WAITING
 
 typedef struct {
 	uint8_t kind;
@@ -112,6 +140,7 @@ typedef struct {
 	uint16_t passenger_id;
 	tick_t departure_tick;
 	uint8_t aircraft_phase;
+	uint8_t aircraft_gate;
 	uint8_t aircraft_duration_code;
 	uint16_t capability_mask;
 } gui_element_t;

@@ -7,6 +7,8 @@
 #include "arrival_simulation.h"
 #include "clock.h"
 #include "event_log.h"
+#include "log.h"
+#include "telemetry.h"
 #include "random.h"
 
 typedef struct {
@@ -14,6 +16,7 @@ typedef struct {
 	arrival_passenger_t passengers[ARRIVAL_MAX_PASSENGERS_PER_FLIGHT];
 	bool flight_event_logged;
 	bool flight_finish_logged;
+	uint8_t gate;
 } arrival_runtime_t;
 
 typedef struct {
@@ -284,14 +287,22 @@ static bool consumer_insert_release(arrival_passenger_t* passenger) {
 	return true;
 }
 
+static void consumer_telemetry(telemetry_status_e status) {
+	if (status != TELEMETRY_STATUS_OK) {
+		LOG_ERROR("arriving passenger telemetry not recorded (status %u)", (unsigned)status);
+	}
+}
+
 static bool consumer_init_flight(const on_block_event_t* event) {
 	uint8_t passenger_count = 0u;
+	uint8_t gate = 0u;
 	tick_t scheduled_touchdown = 0u;
 
 	for (uint8_t i = 0u; i < consumer_expected; i++) {
 		if (consumer_arrivals[i].id == event->flight_id) {
 			passenger_count = consumer_arrivals[i].registrations_count;
 			scheduled_touchdown = consumer_arrivals[i].departure_time;
+			gate = consumer_arrivals[i].lane_group_idx;
 		}
 	}
 	if ((passenger_count == 0u) || (consumer_flights_created >= consumer_expected)) {
@@ -325,6 +336,7 @@ static bool consumer_init_flight(const on_block_event_t* event) {
 		.bags_ready_tick = bags_ready,
 	};
 	runtime->flight = flight;
+	runtime->gate = gate;
 	runtime->flight_event_logged = false;
 	runtime->flight_finish_logged = false;
 
@@ -342,6 +354,7 @@ static bool consumer_init_flight(const on_block_event_t* event) {
 		event_write(EVENT_LOG_ARRIVAL_PASSENGER_CREATED, flight->touchdown_tick, flight->id,
 			&runtime->passengers[p], 0u);
 		runtime->passengers[p].created_event_logged = true;
+		consumer_telemetry(telemetry_arrival_passenger_created(&runtime->passengers[p]));
 		if (consumer_insert_release(&runtime->passengers[p]) == false) {
 			return false;
 		}
@@ -397,6 +410,12 @@ static void* arrival_consumer_worker(void* context) {
 			passenger->state = ARRIVAL_PASSENGER_RELEASED;
 			event_write(EVENT_LOG_ARRIVAL_PASSENGER_RELEASED, passenger->release_tick,
 				passenger->flight->id, passenger, 0u);
+			{
+				arrival_runtime_t* runtime = consumer_runtime_of(passenger->flight);
+
+				consumer_telemetry(telemetry_arrival_passenger_moved(passenger,
+					GUI_STAGE_DEPLANE, (runtime != NULL) ? runtime->gate : 0u));
+			}
 			if (passenger->flight->category == ARRIVAL_FLIGHT_INTERNATIONAL) {
 				uint8_t lane = 0u;
 
@@ -406,6 +425,8 @@ static void* arrival_consumer_worker(void* context) {
 					result = ARRIVAL_SIMULATION_THREAD_ERROR;
 					break;
 				}
+				consumer_telemetry(telemetry_arrival_passenger_moved(passenger,
+					GUI_STAGE_PASSPORT, lane));
 			}
 		}
 		if (ok == false) {
@@ -448,6 +469,7 @@ static void* arrival_consumer_worker(void* context) {
 			passenger->state = ARRIVAL_PASSENGER_EXITED;
 			event_write(EVENT_LOG_ARRIVAL_PASSENGER_EXITED, exit_tick,
 				passenger->flight->id, passenger, 0u);
+			consumer_telemetry(telemetry_arrival_passenger_removed(passenger));
 			consumer_exited_passengers++;
 
 			arrival_runtime_t* runtime = consumer_runtime_of(passenger->flight);

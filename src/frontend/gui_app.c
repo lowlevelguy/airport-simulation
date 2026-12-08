@@ -27,7 +27,6 @@
 								/ (uint32_t)SIMULATION_MS_PER_TICK)
 
 _Static_assert(APP_FLASH_HALF_TICKS > 0u, "the flash needs a non-zero half period");
-_Static_assert(GUI_VIEWS_ENABLED <= (int32_t)GUI_VIEW_COUNT, "enabled views exist");
 _Static_assert(GUI_FLIGHTS <= 8, "one highlight bit per tag slot");
 
 
@@ -171,9 +170,29 @@ void gui_app_init(gui_app_t* app) {
 	app->view = GUI_VIEW_MAP;
 }
 
+bool gui_view_enabled(const gui_app_t* app, gui_view_e view) {
+	switch (view) {
+	case GUI_VIEW_AIRFIELD:
+		return app->store.aircraft_capable;
+	case GUI_VIEW_ARRIVALS:
+		return app->store.arrivals_capable;
+	case GUI_VIEW_MAP:
+	case GUI_VIEW_CHECKIN:
+	case GUI_VIEW_PASSPORT:
+	case GUI_VIEW_SECURITY:
+	case GUI_VIEW_GATE:
+		return true;
+	case GUI_VIEW_COUNT:
+		return false;
+	default:
+		return false;
+	}
+}
+
 void gui_app_set_view(gui_app_t* app, gui_view_e view) {
-	if (((int32_t)view < 0) || ((int32_t)view >= GUI_VIEWS_ENABLED)) {
-		return;					// disabled (6, 7) or out of range
+	if (((int32_t)view < 0) || ((int32_t)view >= (int32_t)GUI_VIEW_COUNT)
+			|| (gui_view_enabled(app, view) == false)) {
+		return;					// disabled by capability, or out of range
 	}
 	if (view == app->view) {
 		return;
@@ -184,15 +203,14 @@ void gui_app_set_view(gui_app_t* app, gui_view_e view) {
 }
 
 void gui_app_input(gui_app_t* app) {
-	static const gfx_key_e view_keys[GUI_VIEWS_ENABLED] = {
-		GFX_KEY_1, GFX_KEY_2, GFX_KEY_3, GFX_KEY_4, GFX_KEY_5,
+	static const gfx_key_e view_keys[GUI_VIEW_COUNT] = {
+		GFX_KEY_1, GFX_KEY_2, GFX_KEY_3, GFX_KEY_4, GFX_KEY_5, GFX_KEY_6, GFX_KEY_7,
 	};
 	static const gfx_key_e highlight_keys[GUI_FLIGHTS] = {
 		GFX_KEY_F1, GFX_KEY_F2, GFX_KEY_F3, GFX_KEY_F4,
 	};
 
-	// Keys 6 and 7 are not read: their views are disabled
-	for (int32_t i = 0; i < GUI_VIEWS_ENABLED; i++) {
+	for (int32_t i = 0; i < (int32_t)GUI_VIEW_COUNT; i++) {
 		if (gfx_key_pressed(view_keys[i]) == true) {
 			gui_app_set_view(app, (gui_view_e)i);
 		}
@@ -242,8 +260,16 @@ void gui_app_escape(gui_app_t* app) {
 void gui_app_tab(gui_app_t* app) {
 	if (app_has_selection(app) == true) {
 		app_clear_selection(app);
-	} else {
-		gui_app_set_view(app, (gui_view_e)(((int32_t)app->view + 1) % GUI_VIEWS_ENABLED));
+		return;
+	}
+	for (int32_t step = 1; step <= (int32_t)GUI_VIEW_COUNT; step++) {
+		const gui_view_e next = (gui_view_e)(((int32_t)app->view + step)
+			% (int32_t)GUI_VIEW_COUNT);
+
+		if (gui_view_enabled(app, next) == true) {
+			gui_app_set_view(app, next);
+			return;
+		}
 	}
 }
 

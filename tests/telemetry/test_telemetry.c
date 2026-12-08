@@ -112,6 +112,8 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	};
 	flight_t flight;
 	passenger_t passenger;
+	arrival_flight_t arrival_flight = {0};
+	arrival_passenger_t arrival_passenger = {0};
 	gui_header_t header = {0};
 	gui_element_t element = {0};
 	FILE* log_file;
@@ -129,18 +131,26 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 		telemetry_passenger_moved(&passenger, GUI_STAGE_CHECK_IN, 3u));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
 		telemetry_aircraft_moved(&flight, GUI_AIRCRAFT_TAXI_OUT, 1600u));
+	arrival_flight.id = 129u;
+	arrival_passenger.id = 129u * 60u;
+	arrival_passenger.flight = &arrival_flight;
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
+		telemetry_arrival_passenger_created(&arrival_passenger));
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
+		telemetry_arrival_passenger_moved(&arrival_passenger, GUI_STAGE_DEPLANE, 2u));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK, telemetry_start());
 
 	ssize_t received = telemetry_test_receive(packet, sizeof(packet));
-	TEST_ASSERT_TRUE(received >= (ssize_t)(GUI_HEADER_SIZE + 5u * GUI_ELEMENT_SIZE));
+	TEST_ASSERT_TRUE(received >= (ssize_t)(GUI_HEADER_SIZE + 6u * GUI_ELEMENT_SIZE));
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, gui_header_decode(packet, (size_t)received, &header));
 	TEST_ASSERT_EQUAL_UINT8(GUI_PACKET_SNAPSHOT, header.kind);
-	// Capability, flight created/assigned, aircraft phase, then the passenger's lane entry.
-	TEST_ASSERT_EQUAL_UINT16(5u, header.count);
+	// Capability, flight created/assigned, aircraft phase, both passengers' lane entries.
+	TEST_ASSERT_EQUAL_UINT16(6u, header.count);
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
 		gui_element_decode(&packet[GUI_HEADER_SIZE], &element));
 	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_CAPABILITY, element.type);
-	TEST_ASSERT_EQUAL_UINT16(GUI_CAPABILITY_AIRCRAFT, element.capability_mask);
+	TEST_ASSERT_EQUAL_UINT16(GUI_CAPABILITY_AIRCRAFT | GUI_CAPABILITY_ARRIVALS,
+		element.capability_mask);
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
 		gui_element_decode(&packet[GUI_HEADER_SIZE + GUI_ELEMENT_SIZE], &element));
 	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_FLIGHT_CREATED, element.type);
@@ -152,7 +162,14 @@ void test_sender_emits_snapshot_updates_and_csv_events(void) {
 	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, element.aircraft_phase);
 	// 1600 planned ticks at 16 ticks per code.
 	TEST_ASSERT_EQUAL_UINT8(100u, element.aircraft_duration_code);
+	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK,
+		gui_element_decode(&packet[GUI_HEADER_SIZE + (5u * GUI_ELEMENT_SIZE)], &element));
+	TEST_ASSERT_EQUAL_UINT8(GUI_ELEMENT_PASSENGER_MOVED, element.type);
+	TEST_ASSERT_EQUAL_UINT8(GUI_LOCATION(GUI_STAGE_DEPLANE, 2u), element.location);
+	TEST_ASSERT_EQUAL_UINT16(arrival_passenger.id, element.passenger_id);
 
+	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
+		telemetry_arrival_passenger_removed(&arrival_passenger));
 	TEST_ASSERT_EQUAL(TELEMETRY_STATUS_OK,
 		telemetry_passenger_removed(&passenger, EVENT_LOG_BOARDED));
 	received = telemetry_test_receive(packet, sizeof(packet));

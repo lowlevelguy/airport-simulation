@@ -21,10 +21,6 @@
 #define DERIVE_FLOW_PERIOD_MS	(DERIVE_FLOW_WINDOW_MS / GUI_FLOW_SAMPLES)	// between samples
 #define DERIVE_BANNER_COUNT		(6)
 
-_Static_assert(GUI_STORE_T_CHECKIN_CLOSE == GUI_T_CHECKIN_CLOSE,
-	"the store's check-in group lookup must close check-in when the cards do");
-
-
 /* Types ---------------------------------------------------------------------*/
 /** A deadline banner: when it fires (ticks before departure) and what it says. */
 typedef struct {

@@ -16,12 +16,8 @@
 
 /* Constants -------------------------------------------------------------------------------------*/
 // Capacities the views are hand-fitted to (docs/gui/frontend-plan.md, sections 4 and 6.2)
-#define GUI_FLIGHTS				4		// active departing flights = gates = tag slots 0..3
-#define GUI_GATES				4
-#define GUI_CHECKIN_LANES		12		// 3 per flight: lanes 3 * group .. 3 * group + 2
-#define GUI_PASSPORT_LANES		6
-#define GUI_SECURITY_LANES		4
-#define GUI_LANES				30		// lane records over all stages, see gui_store_lane_index()
+// (flights, gates, lanes per stage and the stage numbers are in gui_protocol.h)
+#define GUI_LANES				34		// lane records over all stages, see gui_store_lane_index()
 #define GUI_MAX_PAX				240		// 4 flights of at most 60 passengers
 #define GUI_STORE_FLIGHTS		8		// flight records: active ones plus created ones
 										// not assigned yet
@@ -30,21 +26,8 @@
 #define GUI_SLOT_UNKNOWN		8u		// tag slot of a passenger whose flight is not known
 #define GUI_LOC_UNROUTED		0xFEu	// created, not routed to a lane yet (never on the wire)
 
-// Check-in closes this many ticks before departure: gui_derive's GUI_T_CHECKIN_CLOSE (asserted
-// equal there), repeated here because gui_store.h cannot include gui_derive.h
-#define GUI_STORE_T_CHECKIN_CLOSE	((int32_t)(60 * (60000 / SIMULATION_MS_PER_TICK)))
-
 
 /* Types -----------------------------------------------------------------------------------------*/
-/**
- * Stage of a location (its low nibble): the values are the wire stages of gui_protocol.h
- * (gui_stage_e). The front end's CHECKIN and LOUNGE names are kept as aliases of CHECK_IN and
- * GATE_WAITING; COUNT is one past the last stage.
- */
-#define GUI_STAGE_CHECKIN	GUI_STAGE_CHECK_IN
-#define GUI_STAGE_LOUNGE	GUI_STAGE_GATE_WAITING
-#define GUI_STAGE_COUNT		((int)GUI_STAGE_BOARDING + 1)
-
 typedef struct {
 	bool used;
 	uint8_t id;					// wire flight_id
@@ -61,6 +44,7 @@ typedef struct {
 	uint8_t flight_id;			// wire flight_id (departure or arrival range)
 	uint8_t phase;				// a gui_aircraft_phase_e value
 	uint8_t duration_code;		// planned phase duration / GUI_AIRCRAFT_DURATION_TICKS_PER_CODE; 0 = unknown
+	uint8_t gate;				// stand/gate index from the wire (0..3, else unknown)
 	tick_t phase_start;			// tick of the packet that reported the current phase
 } gui_aircraft_t;
 
@@ -74,6 +58,7 @@ typedef struct {
 	bool joined_known;			// whether `joined` is known (false when first seen in a snapshot)
 	tick_t joined;				// tick of the packet that put it in its current lane
 	bool missed;				// sticky, written by gui_derive_update()
+	bool arriving;				// arriving passenger (flight_id in the arrival range)
 	bool from_snapshot;			// first learnt from a snapshot, not from a PASSENGER_CREATED
 	bool survived_snapshot;		// unrouted, kept once by a snapshot that could not list it
 } gui_pax_t;
@@ -96,6 +81,7 @@ typedef struct {
 	uint32_t ignored;			// elements ignored: unknown passenger, bad location, full table
 	uint32_t exits[GUI_STAGE_COUNT];	// cumulative update moves out of each stage (flow meters)
 	bool aircraft_capable;		// last snapshot carried GUI_CAPABILITY_AIRCRAFT
+	bool arrivals_capable;		// last snapshot carried GUI_CAPABILITY_ARRIVALS
 } gui_store_t;
 
 
@@ -219,7 +205,7 @@ int32_t gui_store_flight_at_gate(const gui_store_t* store, uint8_t gate);
  *
  * @details Two flights may hold one group (the next one is assigned before the previous one
  * departs). The group serves, among them, the one with the earliest departure whose check-in has
- * not closed yet (more than GUI_STORE_T_CHECKIN_CLOSE ticks before departure); when none is
+ * not closed yet (more than GUI_T_CHECKIN_CLOSE ticks before departure); when none is
  * still open, the one with the latest departure. Used by the store (the flight of a passenger
  * first seen in a check-in lane) and by gui_derive (check-in server LEDs).
  */

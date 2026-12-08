@@ -826,7 +826,7 @@ static void test_aircraft_moved_sets_phase_and_creates_arrival_record(void) {
 	TEST_ASSERT_EQUAL_INT32(-1, gui_store_find_flight(&store, 129));
 
 	const uint32_t ignored_before = store.ignored;
-	add_aircraft(7, 200u);
+	add_aircraft(7, 9u);
 	TEST_ASSERT_EQUAL(GUI_PROTOCOL_OK, send(GUI_PACKET_UPDATE, 21));
 	TEST_ASSERT_EQUAL_UINT32(ignored_before + 1u, store.ignored);
 	TEST_ASSERT_EQUAL_UINT8(GUI_AIRCRAFT_TAXI_OUT, aircraft(7)->phase);
