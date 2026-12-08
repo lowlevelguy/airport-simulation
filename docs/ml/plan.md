@@ -2,7 +2,10 @@
 
 This is the plan for the `ml` branch, which is dedicated to **model training**. It starts from `master` and only picks up changes by merging `master` in. It delivers trained models, their file format and test vectors. The code that loads and runs them in the back end lands on the back-end branches (iteration 3 at the earliest), not here.
 
-Status: **agreed in outline, 2026-12-07.** Every item is settled (section 10).
+Status: **agreed in outline, 2026-12-07; staffing corrected 2026-12-08** (section 4.1: the
+check-in decision is the allocation of the 12-lane pool among the active flights, not how many
+lanes to open; passport control and security are not decisions). Every other item stands
+(section 10).
 
 ## 1. Purpose and scope
 
@@ -10,10 +13,15 @@ The project statement is that the airport decides how shared resources are alloc
 
 | Decision | Short name | What is decided | Methods compared |
 | --- | --- | --- | --- |
-| Lane opening and closing | **staffing** | How many lanes of a stage are open at each moment | Policy search, DQN, PPO |
+| Check-in lane allocation | **allocation** | How the 12 check-in lanes are split among the flights in their check-in windows, each minute | Policy search, DQN, PPO |
 | Holding the gate | **gate hold** | Whether to delay the gate closing for passengers still on their way | Policy search, tabular Q-learning, dynamic programming |
 
-**Parked:** runway ordering. It needs an aircraft model that does not exist yet, and at iteration 1 volumes the runway would almost never have a queue, so there would be nothing to learn (section 8).
+**Runway ordering:** set up, not yet trained. The aircraft movement is finalised (iteration 2),
+so its parameters and schedule generation now exist in the surrogate (`ml/sim/aircraft.py`,
+section 8); the ordering decision and its contention scenario are the next step.
+
+Passport control and security are **not** decisions: every lane is always open, as today. The
+only staffing-like choice the airport makes is which flight gets which check-in lanes.
 
 **In scope:** a training environment, baselines, training, evaluation, model export, documentation.
 **Out of scope for this branch:** the C-side loader and inference, the back-end changes the decisions need (section 7), and the GUI.
@@ -33,24 +41,47 @@ One unit is **one passenger-minute**, so that the decisions are comparable and t
 | Term | Weight | Reasoning |
 | --- | --- | --- |
 | Waiting | `1` per passenger-minute in a queue (excluding service) | The unit |
-| Open lane | `1` per lane-minute open | A lane costs about as much as one waiting passenger. Opening one is worth it when it saves more than a passenger-minute per minute |
 | Missed passenger | `60` | A missed flight is an hour of waiting or more (rebooking) |
 | Departure delay | `1` per passenger-minute **aboard** (that is, the minutes of delay times the number of passengers who boarded) | A held flight delays everyone aboard |
+
+There is no lane term: the lanes are a fixed pool the airport already has, so using one costs
+nothing extra. (An earlier draft charged 1 per lane-minute open, which made closing lanes look
+profitable; that was the wrong model of a fixed pool. Lane-minutes are still reported, never
+charged.)
 
 With a typical 45 passengers aboard, holding the gate for a minute costs about 45, and a miss avoided saves 60, so a hold is worth it when roughly one passenger is expected to arrive during that minute. The components of the cost are always **reported separately** as well as in sum, because the weights are assumptions.
 
 ## 4. The decisions
 
-All parameters come from the iteration 1 plan: check-in has 3 lanes per flight (mean service 5 min, open T-180 to T-60), passport control has 6 shared lanes (3 min), security has 4 shared lanes (20 s), boarding has 1 lane per flight (10 s, open T-40 to T-15), N is 30 to 60 per flight, at most 4 flights are active, and the passenger generation profiles are those of section 5.4.
+All parameters come from the iteration 1 plan: the airport has **12 check-in lanes, one pool
+allocated dynamically to the active flights** (mean service 5 min, open T-180 to T-60), passport
+control has 6 shared lanes (3 min), security has 4 shared lanes (20 s), boarding has 1 lane per
+flight (10 s, open T-40 to T-15), N is 30 to 60 per flight, at most 4 flights are active, and the
+passenger generation profiles are those of section 5.4.
 
-### 4.1 Lane staffing
+### 4.1 Check-in lane allocation
 
-- **Today:** every lane is always open.
-- **MDP:** every simulated minute choose the number of open lanes `k` of a stage, within `1..c`. A lane closes only after it drains. The cost per step is waiting plus open-lane minutes, plus the missed-passenger term when a deadline passes.
-- **Stages:** the check-in group of a flight (3 lanes) and passport control (6 lanes) are the real problems. **Security is a sanity check**: its capacity (720 per hour) is far above the flow it receives (at most about 144 per hour), so the right answer is to keep very few lanes open, and every method must find that.
-- **State:** per stage, queue length, busy servers, time to the relevant deadline of each active flight, and the expected arrivals in the next few minutes (from the generation profile and N, which the back end knows).
-- **Baselines:** all lanes open (current behaviour); a queue-length threshold with hysteresis; and **Erlang-C staffing**, the textbook rule that opens the fewest lanes keeping the predicted probability of waiting beyond a target under a limit, using the forecast arrival rate. Erlang-C is the strong baseline.
-- **Learned methods:** policy search over the parameters of a small parametric policy; **DQN**; and **PPO**, the last two with a small network on the state vector.
+- **Today:** a flight's check-in opens with the default 3 pool lanes (SDD-04 as built), whatever
+  the other active flights need.
+- **The decision:** every simulated minute, split the 12 check-in lanes among the flights in
+  their check-in windows: counts summing to at most 12, at least 1 for every active flight, any
+  flight may have more than 3. A lane that loses its assignment finishes the passenger in
+  service and drains its queue, then returns to the pool; a lane still draining cannot be taken
+  mid-queue, so a reallocation completes within a minute or two. Withholding lanes is never the
+  point: the pool is fixed and free, the only question is *which flight gets which lane now*.
+- **MDP (whole scenario):** the action is a priority level per group slot, quantised by one
+  shared allocator into counts (`ml.policies.baselines.allocate`), so every method decides
+  through the same mapping. The cost per step is waiting at check-in plus the missed-passenger
+  term when a check-in deadline passes. Passport control and security keep every lane open.
+- **State:** per active flight, queue length, busy lanes, lanes held, time to its check-in
+  close, passengers yet to arrive, and the expected arrivals in the next minutes (from the
+  generation profile and N, which the back end knows).
+- **Baselines:** the current static 3-per-flight split; **RequiredRate**, lanes in proportion to
+  (queued + yet to arrive) / minutes to close, the throughput each flight needs to finish on
+  time (the principled baseline); longest-queue-first; and earliest-close-first.
+- **Learned methods:** policy search over a per-flight scoring rule (priority levels from
+  exp(b + w . x)); **DQN**; and **PPO**, the last two with a small network on the flattened
+  per-slot state, outputting the priority levels.
 
 ### 4.2 Gate hold
 
@@ -67,7 +98,7 @@ All parameters come from the iteration 1 plan: check-in has 3 lanes per flight (
 
 Each comparison uses the same MDP and the same evaluation seeds.
 
-- **Equal budget.** The same number of environment steps (proposed ceiling: 2 million for staffing, 200 thousand for gate hold) and the same number of hyperparameter trials, tuned on the validation seeds. There is **no cap on training time**; the step budget is what bounds a run, and training time is reported.
+- **Equal budget.** The same number of environment steps (2 million for the allocation, 200 thousand for gate hold) and the same number of hyperparameter trials, tuned on the validation seeds. There is **no cap on training time**; the step budget is what bounds a run, and training time is reported.
 - **Several learner seeds.** Each method is trained **5 times** with different learner seeds, because RL results vary from run to run. Results are the mean and the spread across those runs.
 - **Evaluation.** Each trained policy is evaluated on the same 500 test seeds, paired with the baselines, with a bootstrap 95% confidence interval of the cost difference.
 - **What is reported:** final cost and its components; the **learning curve** (cost against environment steps, which shows sample efficiency); training time; spread across learner seeds; the robustness scenario; the model size and inference cost; and the constraint check (no time window of section 5.3 of the iteration plan violated).
@@ -100,18 +131,40 @@ Per adopted decision:
 
 The decisions need features the back end does not have. They are separate requirements for a back-end branch (accepted in principle, **iteration 3**), and each changes the SRS:
 
-- **Lane open and close** per stage (a parked server thread that drains first).
+- **Check-in lane allocation:** the pool assignment of section 4.1 (a lane finishing its current
+  passenger and draining its queue before it changes flight). Passport control and security need
+  nothing: every lane stays open.
 - **A hold hook** on the gate close, with a maximum hold.
 - **A policy loader** reading the model files, with the baseline as the fallback when a file is missing, so the simulator always runs.
 
-## 8. Parked: runway ordering
+## 8. Runway ordering: set up
 
-Kept here so that the work is not lost. It would decide which waiting aircraft uses the runway next, from the approach queue (arrivals) and the hold queue (departures), with a weighted delay cost. Two things must come first:
+The aircraft movement is finalised on the back-end side (iteration 2, `docs/iteration-2/aircraft.md`
+section 4), so the model it needs exists. What the ML side has now (`ml/sim/aircraft.py`, with
+tests): the sourced parameters in surrogate units, and the arrival schedule generation (8 flights
+per 6 h, at least the landing separation apart, gate groups rotated), drawn per seed like the
+departure scenarios. Departures are ready at their scheduled off-block tick T (gate close T-15
+precedes it; aircraft.md D3). Arrival and departure aircraft are independent paths: no pairing,
+no turnaround, one Medium wake category.
 
-- **An aircraft model**, which defines the parameters: how long a landing roll and a take-off roll occupy the runway, the minimum gap between operations, how early or late arrivals appear and how long they can wait on approach, and when a departure is ready (gate close plus pushback plus taxi out). Placeholders used so far (landing roll 60 s, take-off roll 45 s, pushback 180 s, taxi 300 s, approach 600 s) are illustrative, not sourced.
-- **A scenario with contention.** With at most four active flights over several hours the runway is busy a few percent of the time and ordering makes no difference. It only becomes a problem with flights in banks or waves, or higher rates.
+| Parameter | Value |
+| --- | --- |
+| Landing separation (grant-to-grant) | 100 s |
+| Takeoff separation (grant-to-grant) | 120 s |
+| Landing runway occupancy | exponential, mean 55 s, cap 120 s |
+| Takeoff runway occupancy | exponential, mean 90 s, cap 180 s |
+| Taxi-in | exponential, mean 6.2 min, cap 20 min |
+| Pushback | exponential, mean 2 min, cap 10 min |
+| Taxi-out (after pushback) | exponential, mean 8 min, cap 30 min |
+| Arrival schedule | 8 per 6 h, N uniform 30–60, gate groups rotated |
 
-If resumed: baselines would be first come first served, landings first, earliest scheduled, and the exact optimum by exhaustive search over small queues (a bound, not a deployable policy).
+**Still to come first: a scenario with contention.** At the default rates (8 arrivals and a
+handful of departures over 6 h) the runway is busy a few percent of the time, both queues are
+usually empty when it frees, and ordering makes no difference. The ordering environment needs a
+bank/wave variant: arrivals and departures concentrated so the approach and hold queues actually
+contend. Then the decision is which waiting aircraft uses the runway next, with a weighted-delay
+cost; baselines would be first come first served, landings first, earliest scheduled, and the
+exact optimum by exhaustive search over small queues (a bound, not a deployable policy).
 
 ## 9. Repository layout and milestones
 
@@ -136,9 +189,9 @@ ml/
 | --- | --- | --- |
 | **M0** | This plan agreed | Recorded in the log (this entry) |
 | **M1** | Surrogate of the passenger side, the two environments, metrics, the current behaviour and the baselines, speed measurement, calibration script | Tests pass; baseline numbers are reproducible; the measured speed is recorded; the calibration script runs against a C event log when one exists |
-| **M2** | Staffing: Erlang-C, threshold, policy search, DQN, PPO, with the comparison report | Report with intervals on the test seeds; the adopted model, format spec and golden vectors if one wins |
+| **M2** | Check-in allocation: baselines, policy search, DQN, PPO, with the comparison report | Report with intervals on the test seeds; the adopted model, format spec and golden vectors if one wins |
 | **M3** | Gate hold: baselines, policy search, Q-learning, dynamic programming, with the comparison report | As M2 |
-| **M4** | Joint evaluation of staffing and gate hold together, final report | Both decisions evaluated together on the test seeds |
+| **M4** | Joint evaluation of the allocation and gate hold together, final report | Both decisions evaluated together on the test seeds |
 
 ## 10. Decisions
 
@@ -149,8 +202,17 @@ Answered by the team on 2026-12-07:
 3. **Back-end extensions:** accepted broadly, probably iteration 3.
 4. **Training environment:** the numba surrogate, with no C fallback and no cap on training time.
 5. **Floating point** at inference on the back end: allowed.
-6. **Aircraft parameters:** needed only for the parked runway work.
+6. **Aircraft parameters:** needed only for the runway work. (Finalised on the back end since:
+   section 8.)
 
 7. **Maximum gate hold:** 10 minutes.
+
+8. **Correction (2026-12-08):** the staffing decision of section 4.1 as first written was wrong.
+   The airport's 12 check-in lanes are a fixed pool allocated dynamically among the active
+   flights (SDD-04); a flight may hold more than 3 lanes, and holding lanes back is never the
+   decision. Passport-control and security staffing are dropped as decisions (all lanes always
+   open), and the lane-minute cost term is removed from section 3. The M1/M2 staffing results
+   produced under the old framing (including the first Kaggle sweep) are superseded and will be
+   regenerated under the allocation model; the gate-hold work is unaffected.
 
 Nothing is left to confirm for milestone M1.

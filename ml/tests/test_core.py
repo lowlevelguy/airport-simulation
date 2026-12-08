@@ -6,10 +6,11 @@ import math
 import numpy as np
 import pytest
 
-from ml.policies.baselines import FixedHold
+from ml.policies.baselines import ACTIVE, FixedHold, allocate
 from ml.sim import core
 from ml.sim.airport import LOG_NAMES, Airport, run_episode
-from ml.sim.params import LANE_BOARDING0, LANE_PASSPORT0, LANE_SECURITY0, UNIT_PASSPORT, ModelParams
+from ml.sim.params import (CHECKIN_LANES, LANE_BOARDING0, LANE_PASSPORT0, LANE_SECURITY0,
+                           UNIT_PASSPORT, ModelParams)
 from ml.sim.scenario import KINDS, PULLS_MAX, Scenario, make
 
 MIN = 60.0
@@ -100,16 +101,10 @@ def test_a_passenger_clearing_security_after_the_close_misses_at_the_gate():
     assert a.s.p_state[0] == core.PS_MISSED_GATE
 
 
-class Constant:
-    def __init__(self, k):
-        self.k = k
-
-    def act(self, x):
-        return self.k
-
-
 def test_one_open_lane_takes_every_passenger_and_is_the_only_one_staffed():
-    a = run_episode(make(3), staffing={"passport": Constant(1)})
+    a = Airport(make(3))
+    a.set_open(UNIT_PASSPORT, 1)
+    a.run_until(math.inf)
     served = a.s.l_served[LANE_PASSPORT0:LANE_SECURITY0]
     assert served[0] == a.scenario.passengers - a.costs()["missed_checkin"]
     assert served[1:].sum() == 0
@@ -142,13 +137,21 @@ def test_all_open_shared_lanes_cost_their_count_times_the_run():
     assert c["lanes_passport"] == pytest.approx(6 * a.now / MIN)
 
 
-class RandomStaffing:
-    def __init__(self, seed, lanes):
+class RandomAllocation:
+    def __init__(self, seed):
         self.rng = np.random.default_rng(seed)
-        self.lanes = lanes
 
     def act(self, x):
-        return int(self.rng.integers(1, self.lanes + 1))
+        x = np.asarray(x)
+        return allocate(self.rng.random(x.shape[0]), x[:, ACTIVE] > 0.5)
+
+
+class _OneLane:
+    """Every active flight gets exactly one pool lane."""
+
+    def act(self, x):
+        x = np.asarray(x)
+        return np.where(x[:, ACTIVE] > 0.5, 1, 0)
 
 
 class RandomHold:
@@ -163,9 +166,7 @@ class RandomHold:
 @pytest.mark.parametrize("seed", [0, 1])
 def test_every_passenger_is_accounted_for(kind, seed):
     a = run_episode(make(seed, kind),
-                    staffing={"checkin": RandomStaffing(seed, 3),
-                              "passport": RandomStaffing(seed + 1, 6),
-                              "security": RandomStaffing(seed + 2, 4)},
+                    staffing={"checkin": RandomAllocation(seed)},
                     gate=RandomHold(seed))
     s = a.s
     assert a.done
@@ -186,7 +187,7 @@ def test_every_passenger_is_accounted_for(kind, seed):
 
 def test_same_seed_same_episode():
     def pols():
-        return {"checkin": RandomStaffing(4, 3), "passport": RandomStaffing(5, 6)}
+        return {"checkin": RandomAllocation(4)}
     a = run_episode(make(11), staffing=pols(), gate=RandomHold(1))
     b = run_episode(make(11), staffing=pols(), gate=RandomHold(1))
     assert a.costs() == b.costs()
@@ -245,10 +246,23 @@ def test_one_lane_matches_the_pollaczek_khinchine_mean_wait():
                   f_N=np.array([k]), f_pulls=np.full((1, PULLS_MAX), np.inf),
                   p_flight=np.zeros(k, np.int64), p_arrival=arrivals, p_service=svc,
                   p_key=np.arange(k, dtype=float))
-    a = run_episode(sc, staffing={"checkin": Constant(1)}, model=params)
+    a = run_episode(sc, staffing={"checkin": _OneLane()}, model=params)
     measured = a.metrics()["stages"]["CHECKIN"]["mean_wait_min"]
     lam = 0.1
     m1 = mean / MIN * (1 - math.exp(-5))                       # E[min(X, 5m)], minutes
     m2 = 2 * (mean / MIN) ** 2 * (1 - 6 * math.exp(-5))       # E[min(X, 5m)^2]
     expected = lam * m2 / (2 * (1 - lam * m1))
     assert measured == pytest.approx(expected, rel=0.10)
+
+
+def test_the_pool_gives_one_flight_more_than_three_lanes_and_none_below_one():
+    # The allocation the old per-group model could not express: one flight takes the whole pool
+    a = Airport(scenario([100, 200, 300], [FAST] * 3))
+    a.run_until(150)
+    f = int(a.s.g_flight[0])
+    a.set_allocation([CHECKIN_LANES, 0, 0, 0])
+    opened = ((a.s.l_flight[:CHECKIN_LANES] == f) & (a.s.l_open[:CHECKIN_LANES] == 1)).sum()
+    assert opened == CHECKIN_LANES > 3
+    a.set_allocation([1, 0, 0, 0])
+    opened = ((a.s.l_flight[:CHECKIN_LANES] == f) & (a.s.l_open[:CHECKIN_LANES] == 1)).sum()
+    assert opened == 1

@@ -30,11 +30,10 @@ def runs(what: str, seeds: int, out: str, staffing_steps: int, gate_steps: int) 
         for seed in range(seeds):
             # The slowest method first, so the queue ends with short runs
             for method in ("dqn", "ppo", "cem"):
-                for stage in ("passport", "checkin", "security"):
-                    folder = os.path.join(out, "staffing", stage, method, "default", f"seed{seed}")
-                    out_list.append((folder, ["-m", "ml.train.staffing", "--stage", stage,
-                                              "--method", method, "--seed", str(seed),
-                                              "--steps", str(staffing_steps), "--out", out]))
+                folder = os.path.join(out, "staffing", "checkin", method, "default", f"seed{seed}")
+                out_list.append((folder, ["-m", "ml.train.staffing",
+                                          "--method", method, "--seed", str(seed),
+                                          "--steps", str(staffing_steps), "--out", out]))
     return out_list
 
 

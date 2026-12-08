@@ -1,11 +1,15 @@
 """Policy forms of the learned methods, all with act(raw features) like the baselines.
 
-  LinearStaffing   policy search (staffing): open lanes = round(b + w . x), clipped to 1..c
-  LinearGate       policy search (gate hold): hold when b + w . x > 0
-  NetworkPolicy    DQN or PPO: the arg max of a small network on x (wraps a stable-baselines3
-                   model; exported later as its weights)
-  TableGate        Q-learning and dynamic programming: hold when Q(s, hold) > Q(s, close) on the
-                   coarse state s of gate_state()
+  LinearAllocation   policy search (check-in allocation): a per-flight score exp(b + w . x) is
+                       quantised to a priority level 0..2 and turned into lane counts by
+                       baselines.allocate, the same mapping the SB3 environment gives its
+                       actions, so every method decides through one allocator
+  LinearGate         policy search (gate hold): hold when b + w . x > 0
+  NetworkPolicy      DQN or PPO: the check-in env's action (priority levels) or the gate's
+                       hold/close, from a small network (wraps a stable-baselines3 model;
+                       exported later as its weights)
+  TableGate          Q-learning and dynamic programming: hold when Q(s, hold) > Q(s, close) on
+                       the coarse state s of gate_state()
 
 x is the feature vector divided by its scale (ml.sim.features).
 """
@@ -13,22 +17,32 @@ x is the feature vector divided by its scale (ml.sim.features).
 import numpy as np
 
 from ..sim.features import SCALES
-from .baselines import LANES_OF
+from .baselines import ACTIVE, allocate, decode_levels
 
 
-class LinearStaffing:
-    def __init__(self, kind: str, params):
-        self.kind = kind
-        self.lanes = LANES_OF[kind]
-        self.scale = SCALES[kind]
+class LinearAllocation:
+    def __init__(self, params):
+        self.scale = SCALES["checkin"]
         self.params = np.asarray(params, dtype=np.float64)
 
-    def act(self, x) -> int:
-        z = self.params[0] + float(np.dot(self.params[1:], np.asarray(x) / self.scale))
-        return int(min(max(round(z), 1), self.lanes))
+    def levels(self, x) -> np.ndarray:
+        """Priority level 0..2 per slot from raw features [slot, feature]: the slot's score
+        relative to the best active slot's, scaled to 2 and rounded."""
+        x = np.asarray(x, dtype=np.float64)
+        z = self.params[0] + (x / self.scale) @ self.params[1:]
+        score = np.exp(np.clip(z, -6.0, 6.0))
+        active = x[:, ACTIVE] > 0.5
+        levels = np.zeros(x.shape[0], dtype=np.int64)
+        if active.any() and score[active].max() > 0.0:
+            levels[active] = np.round(2.0 * score[active] / score[active].max()).astype(np.int64)
+        return levels
+
+    def act(self, x) -> np.ndarray:
+        x = np.asarray(x)
+        return allocate(self.levels(x).astype(np.float64), x[:, ACTIVE] > 0.5)
 
     def __repr__(self):
-        return f"LinearStaffing({self.kind})"
+        return "LinearAllocation()"
 
 
 class LinearGate:
@@ -45,19 +59,22 @@ class LinearGate:
 
 
 class NetworkPolicy:
-    """A stable-baselines3 model (DQN or PPO) as a policy on raw features."""
+    """A stable-baselines3 model as a policy on raw features."""
 
-    def __init__(self, kind: str, model, offset: int = 1):
+    def __init__(self, kind: str, model):
         self.kind = kind
         self.scale = SCALES[kind]
         self.model = model
-        self.offset = offset            # staffing: action a opens a + 1 lanes; gate: 0
 
     def act(self, x):
+        if self.kind == "checkin":
+            raw = np.asarray(x, dtype=np.float64)
+            obs = (raw.reshape(-1) / np.tile(self.scale, raw.shape[0])).astype(np.float32)
+            a, _ = self.model.predict(obs, deterministic=True)
+            return allocate(decode_levels(int(a)).astype(np.float64), raw[:, ACTIVE] > 0.5)
         obs = (np.asarray(x) / self.scale).astype(np.float32)
         a, _ = self.model.predict(obs, deterministic=True)
-        a = int(a) + self.offset
-        return bool(a) if self.kind == "gate" else a
+        return bool(int(a))
 
     def __repr__(self):
         return f"NetworkPolicy({self.kind})"

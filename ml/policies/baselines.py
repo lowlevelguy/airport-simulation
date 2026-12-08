@@ -1,124 +1,118 @@
 """Non-learned policies: the current behaviour and the principled baselines of plan section 4.
 
-Every policy has act(features) -> action on the raw features of ml.sim.features: staffing policies
-return the number of open lanes, gate policies return True to hold the gate one more minute.
+Check-in is an allocation, not a staffing level (plan section 4.1): the airport's 12 lanes are a
+pool split among the flights in their check-in windows. A check-in policy has act(features) ->
+open lanes per group slot, where features is Airport.obs_checkin_all() (see ml.sim.features);
+every active flight keeps at least one lane and the counts sum to at most the pool. Gate policies
+return True to hold the gate one more minute.
 """
 
-import math
+import numpy as np
 
-from ..sim.params import CHECKIN, PASSPORT, SECURITY, ModelParams
+from ..sim.params import CHECKIN_LANES, DEFAULT_LANES_PER_FLIGHT, GROUPS
 
-LANES_OF = {"checkin": 3, "passport": 6, "security": 4}
-
-# Feature positions (ml.sim.features)
-Q, BUSY, OPEN = 0, 1, 2
-CI_EXPECTED_10 = 6
-ST_UPSTREAM_BUSY = 4
+# Check-in feature positions (ml.sim.features)
+Q, BUSY, OPEN, STAFFED, TO_CLOSE, TO_ARRIVE, EXP10, EXP30, N, ACTIVE = range(10)
+# Gate feature positions
 G_HELD, G_PASSPORT, G_SECURITY, G_AREA, G_BOARDING = 0, 1, 2, 3, 4
 
 
-# -- staffing ---------------------------------------------------------------------------------
-
-class AllOpen:
-    """Current behaviour: every lane always open."""
-
-    def __init__(self, kind: str):
-        self.lanes = LANES_OF[kind]
-
-    def act(self, x) -> int:
-        return self.lanes
-
-    def __repr__(self):
-        return "AllOpen()"
-
-
-class Threshold:
-    """Queue-length threshold with hysteresis: one more lane when the queue per open lane is above
-    @p high, one fewer when it is below @p low."""
-
-    def __init__(self, kind: str, high: float, low: float):
-        if low >= high:
-            raise ValueError("low must be below high")
-        self.lanes = LANES_OF[kind]
-        self.high = high
-        self.low = low
-
-    def act(self, x) -> int:
-        k = max(int(x[OPEN]), 1)
-        per_lane = x[Q] / k
-        if per_lane > self.high and k < self.lanes:
-            return k + 1
-        if per_lane < self.low and k > 1:
-            return k - 1
-        return k
-
-    def __repr__(self):
-        return f"Threshold(high={self.high:g}, low={self.low:g})"
+def allocate(weights, active) -> np.ndarray:
+    """Splits the pool among the active slots in proportion to @p weights (negative counts as 0,
+    all-zero counts as equal). Every active slot gets one lane first; the rest follows the
+    weights, largest remainder first. Inactive slots get none."""
+    weights = np.asarray(weights, dtype=np.float64)
+    active = np.asarray(active, dtype=bool)
+    counts = np.zeros(GROUPS, dtype=np.int64)
+    idx = np.nonzero(active)[0]
+    if len(idx) == 0:
+        return counts
+    counts[idx] = 1
+    remaining = CHECKIN_LANES - len(idx)
+    if remaining <= 0:
+        return counts
+    w = np.maximum(weights[idx], 0.0)
+    if w.sum() <= 0.0:
+        w = np.ones(len(idx))
+    raw = remaining * w / w.sum()
+    base = np.floor(raw).astype(np.int64)
+    counts[idx] += base
+    leftover = int(remaining - base.sum())
+    if leftover > 0:
+        order = idx[np.argsort(-(raw - base), kind="stable")]
+        counts[order[:leftover]] += 1
+    return counts
 
 
-def erlang_c(k: int, offered: float) -> float:
-    """Probability that an arrival waits in an M/M/k queue with offered load @p offered (= λ/μ),
-    or 1 when k servers cannot carry it."""
-    if offered <= 0.0:
-        return 0.0
-    if offered >= k:
-        return 1.0
-    term = 1.0
-    total = 1.0                 # sum of a^i / i! for i < k
-    for i in range(1, k):
-        term *= offered / i
-        total += term
-    top = term * offered / k * (k / (k - offered))
-    return top / (total + top)
+def decode_levels(action: int) -> np.ndarray:
+    """SB3 check-in action -> per-slot priority levels 0..2 (base 3, slot 0 least significant).
+    The environment turns levels into an allocation with allocate() over the active slots."""
+    action = int(action)
+    levels = np.empty(GROUPS, dtype=np.int64)
+    for g in range(GROUPS):
+        levels[g] = action % 3
+        action //= 3
+    return levels
 
 
-class ErlangC:
-    """Erlang-C staffing: the fewest lanes such that the predicted probability of waiting more than
-    @p target_min minutes stays under @p max_prob, for the forecast arrival rate plus the rate
-    needed to clear the present queue within @p clear_min minutes.
+def encode_levels(levels) -> int:
+    action = 0
+    for g in range(GROUPS - 1, -1, -1):
+        action = action * 3 + int(levels[g])
+    return action
 
-    Forecasts (per minute): check-in, the generation profile's expected arrivals over the next 10
-    minutes; passport control, the check-in servers now serving, each finishing at the check-in
-    service rate; security, the same from passport control.
-    """
 
-    def __init__(self, kind: str, target_min: float, max_prob: float, clear_min: float,
-                 model: ModelParams = ModelParams()):
-        self.kind = kind
-        self.lanes = LANES_OF[kind]
-        self.target_min = target_min
-        self.max_prob = max_prob
-        self.clear_min = clear_min
-        stage = {"checkin": CHECKIN, "passport": PASSPORT, "security": SECURITY}[kind]
-        self.mu = 60.0 / model.mean_service[stage]
-        if kind == "passport":
-            self.mu_up = 60.0 / model.mean_service[CHECKIN]
-        elif kind == "security":
-            self.mu_up = 60.0 / model.mean_service[PASSPORT]
+# -- check-in allocation ------------------------------------------------------------------------
 
-    def rate(self, x) -> float:
-        if self.kind == "checkin":
-            forecast = x[CI_EXPECTED_10] / 10.0
-        else:
-            forecast = x[ST_UPSTREAM_BUSY] * self.mu_up
-        return forecast + x[Q] / self.clear_min
+class StaticThree:
+    """Current behaviour (SDD-04 as built): every flight gets the default 3 lanes of the pool."""
 
-    def act(self, x) -> int:
-        lam = self.rate(x)
-        if lam <= 0.0:
-            return 1
-        offered = lam / self.mu
-        for k in range(1, self.lanes + 1):
-            if k <= offered:
-                continue
-            p_wait = erlang_c(k, offered) * math.exp(-(k * self.mu - lam) * self.target_min)
-            if p_wait <= self.max_prob:
-                return k
-        return self.lanes
+    def act(self, x) -> np.ndarray:
+        return np.where(np.asarray(x)[:, ACTIVE] > 0.5, DEFAULT_LANES_PER_FLIGHT, 0)
 
     def __repr__(self):
-        return (f"ErlangC(target={self.target_min:g} min, p={self.max_prob:g}, "
-                f"clear={self.clear_min:g} min)")
+        return "StaticThree()"
+
+
+class EarliestClose:
+    """Lanes in inverse proportion to the minutes until check-in closes: the flight whose
+    deadline is nearest is served fastest."""
+
+    def act(self, x) -> np.ndarray:
+        x = np.asarray(x)
+        return allocate(1.0 / np.maximum(x[:, TO_CLOSE], 1.0), x[:, ACTIVE] > 0.5)
+
+    def __repr__(self):
+        return "EarliestClose()"
+
+
+class LongestQueue:
+    """Lanes in proportion to the passengers waiting: the longest lines drain fastest."""
+
+    def act(self, x) -> np.ndarray:
+        x = np.asarray(x)
+        return allocate(x[:, Q], x[:, ACTIVE] > 0.5)
+
+    def __repr__(self):
+        return "LongestQueue()"
+
+
+class RequiredRate:
+    """Lanes in proportion to the throughput each flight needs to finish check-in on time:
+    (queued + yet to arrive) / minutes to close. The principled allocation baseline: a flight
+    falls behind its deadline exactly when its share of the pool is below its required rate."""
+
+    def act(self, x) -> np.ndarray:
+        x = np.asarray(x)
+        need = (x[:, Q] + x[:, TO_ARRIVE]) / np.maximum(x[:, TO_CLOSE], 1.0)
+        return allocate(need, x[:, ACTIVE] > 0.5)
+
+    def __repr__(self):
+        return "RequiredRate()"
+
+
+def checkin_grid() -> list:
+    return [StaticThree(), EarliestClose(), LongestQueue(), RequiredRate()]
 
 
 # -- gate hold --------------------------------------------------------------------------------
@@ -159,21 +153,6 @@ class RemainingHold:
 
     def __repr__(self):
         return f"RemainingHold(m={self.m})"
-
-
-# Grids searched on the validation seeds (ml/eval/baselines.py)
-def staffing_grid(kind: str) -> list:
-    out = [AllOpen(kind)]
-    # Wide enough that every tuned optimum of M1 lies inside the grid, not on its edge
-    for high in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0):
-        for low in (0.0, 0.1, 0.25, 0.5, 1.0, 2.0):
-            if low < high:
-                out.append(Threshold(kind, high, low))
-    for target in (1.0, 3.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0):
-        for p in (0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.9, 0.95):
-            for clear in (2.0, 5.0, 15.0, 30.0, 60.0):
-                out.append(ErlangC(kind, target, p, clear))
-    return out
 
 
 def gate_grid(max_hold: int = 10) -> list:

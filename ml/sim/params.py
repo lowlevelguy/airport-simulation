@@ -12,15 +12,17 @@ import numpy as np
 CHECKIN, PASSPORT, SECURITY, BOARDING = 0, 1, 2, 3
 STAGE_NAMES = ("CHECKIN", "PASSPORT", "SECURITY", "BOARDING")
 
-GROUPS = 4                      # concurrent flights: check-in groups, gates (SDD-04)
-CHECKIN_LANES_PER_GROUP = 3
+GROUPS = 4                      # concurrent flights: check-in slots, gates (SDD-04)
+CHECKIN_LANES = 12              # the airport's check-in lanes: one pool, allocated dynamically to
+                                # the active flights (SDD-04), any split summing to at most 12
+DEFAULT_LANES_PER_FLIGHT = 3    # the pre-policy assignment of a flight whose check-in opens
 PASSPORT_LANES = 6
 SECURITY_LANES = 4
 
-# Lane index layout: 12 check-in lanes (group g owns 3g..3g+2), then passport, security, and one
-# boarding lane per gate. The same order as the C stage arrays.
+# Lane index layout: the 12 pooled check-in lanes, then passport, security, and one boarding lane
+# per gate slot. The same order as the C stage arrays.
 LANE_CHECKIN0 = 0
-LANE_PASSPORT0 = LANE_CHECKIN0 + GROUPS * CHECKIN_LANES_PER_GROUP
+LANE_PASSPORT0 = LANE_CHECKIN0 + CHECKIN_LANES
 LANE_SECURITY0 = LANE_PASSPORT0 + PASSPORT_LANES
 LANE_BOARDING0 = LANE_SECURITY0 + SECURITY_LANES
 LANES = LANE_BOARDING0 + GROUPS
@@ -94,6 +96,5 @@ class ModelParams:
 
 # Cost weights, in passenger-minutes (docs/ml/plan.md, section 3: confirmed values)
 W_WAIT = 1.0                    # per passenger-minute in a queue, excluding service
-W_LANE = 1.0                    # per lane-minute open
 W_MISS = 60.0                   # per missed passenger
 W_DELAY = 1.0                   # per passenger-minute aboard a held flight

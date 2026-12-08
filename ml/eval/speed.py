@@ -3,9 +3,9 @@
   python -m ml.eval.speed [--episodes 500] [--out docs/ml/results/m1-speed.md]
 
 Measures, in one process after compilation: building a scenario; a whole episode with the
-current behaviour (all lanes open, gates on time); an episode with a staffing policy deciding
-every minute (the Erlang-C baseline on check-in and passport control) and with a gate policy;
-and the step rate of each environment with random actions.
+current behaviour (every flight its default pool lanes, gates on time); an episode with an
+allocation policy deciding the check-in pool every minute and with a gate policy; and the step
+rate of each environment with random actions.
 """
 
 import argparse
@@ -15,9 +15,9 @@ import time
 
 import numpy as np
 
-from ..policies.baselines import ErlangC, RemainingHold
+from ..policies.baselines import RemainingHold, RequiredRate
 from ..sim.airport import run_episode
-from ..sim.envs import CheckinStaffingEnv, GateHoldEnv, StageStaffingEnv
+from ..sim.envs import CheckinAllocationEnv, GateHoldEnv
 from ..sim.scenario import make
 
 
@@ -54,21 +54,18 @@ def main(argv=None):
     run_episode(make(0))
     compile_s = time.perf_counter() - t0
 
-    staffing = {"checkin": ErlangC("checkin", 3, 0.2, 15),
-                "passport": ErlangC("passport", 3, 0.2, 15)}
+    staffing = {"checkin": RequiredRate()}
     rows = [
         ("Build a scenario (nominal)", timed(lambda i: make(i), n)),
         ("Episode, current behaviour", timed(lambda i: run_episode(make(i)), n)),
         ("Episode, current behaviour, heavy", timed(lambda i: run_episode(make(i, "heavy")), n)),
-        ("Episode, Erlang-C on check-in and passport every minute",
+        ("Episode, RequiredRate allocating the pool every minute",
          timed(lambda i: run_episode(make(i), staffing=staffing), n // 5)),
         ("Episode, gate policy on every flight",
          timed(lambda i: run_episode(make(i), gate=RemainingHold(3)), n)),
     ]
     rates = [
-        ("CheckinStaffingEnv", env_rate(CheckinStaffingEnv())),
-        ("StageStaffingEnv(passport)", env_rate(StageStaffingEnv("passport"))),
-        ("StageStaffingEnv(security)", env_rate(StageStaffingEnv("security"))),
+        ("CheckinAllocationEnv", env_rate(CheckinAllocationEnv())),
         ("GateHoldEnv", env_rate(GateHoldEnv())),
     ]
     lines = ["# M1 surrogate speed", "",

@@ -9,12 +9,9 @@ import numpy as np
 
 from . import core
 from .params import (BOARDING, CHECKIN, GROUPS, LANE_BOARDING0, LANE_CHECKIN0, LANE_PASSPORT0,
-                     LANE_SECURITY0, LANES, PASSPORT, SECURITY, STAGE_NAMES, UNIT_PASSPORT,
-                     UNIT_SECURITY, W_DELAY, W_LANE, W_MISS, W_WAIT, ModelParams)
+                     LANE_SECURITY0, LANES, PASSPORT, SECURITY, STAGE_NAMES, W_DELAY, W_MISS,
+                     W_WAIT, ModelParams)
 from .scenario import Scenario
-
-STAFFING_KINDS = ("checkin", "passport", "security")
-UNIT_OF_KIND = {"passport": UNIT_PASSPORT, "security": UNIT_SECURITY}
 
 LOG_NAMES = ("CHECKIN_OPEN", "CHECKIN_CLOSE", "LINEUP", "BOARDING_OPEN", "GATE_CLOSE",
              "GATE_HOLD", "ARRIVE", "ENQUEUE", "SERVICE_START", "SERVICE_END", "GATE_AREA",
@@ -73,6 +70,14 @@ class Airport:
     def set_open(self, unit: int, k: int) -> None:
         core.set_open(self.s, unit, int(k))
 
+    def set_allocation(self, counts) -> None:
+        """Open-lane counts per group slot (ml.policies.baselines.allocate): the check-in pool
+        split among the flights now in their check-in windows."""
+        counts = np.asarray(counts, dtype=np.int64)
+        if counts.shape != (GROUPS,):
+            raise ValueError(f"allocation counts must have shape ({GROUPS},), got {counts.shape}")
+        core.set_allocation(self.s, counts)
+
     def checkin_groups(self) -> list:
         """Groups whose flight is in its check-in window, the ones a check-in policy decides."""
         out = []
@@ -84,14 +89,13 @@ class Airport:
 
     # -- observations ----------------------------------------------------------------------
     def obs_checkin(self, g: int) -> np.ndarray:
-        out = np.zeros(9)
+        out = np.zeros(10)
         core.obs_checkin(self.s, self.prof, g, out)
         return out
 
-    def obs_stage(self, unit: int) -> np.ndarray:
-        out = np.zeros(9)
-        core.obs_stage(self.s, self.prof, unit, out)
-        return out
+    def obs_checkin_all(self) -> np.ndarray:
+        """Features of every group slot, [slot, feature]: what a check-in allocation policy sees."""
+        return np.stack([self.obs_checkin(g) for g in range(GROUPS)])
 
     def obs_gate(self, f: int) -> np.ndarray:
         out = np.zeros(10)
@@ -99,13 +103,6 @@ class Airport:
         return out
 
     # -- costs -----------------------------------------------------------------------------
-    def unit_minutes(self, unit: int) -> tuple:
-        """(waiting passenger-minutes, staffed lane-minutes) of a staffing unit so far."""
-        core.touch_all(self.s)
-        lanes = np.nonzero(self.s.l_unit == unit)[0]
-        return (float(self.s.l_wait[lanes].sum()) / 60.0,
-                float(self.s.l_staffed[lanes].sum()) / 60.0)
-
     def costs(self) -> dict:
         """Cost components so far, in passenger-minutes (plan section 3)."""
         s = self.s
@@ -119,9 +116,10 @@ class Airport:
         miss_ci = int(s.si[core.SI_MISS_CI])
         miss_gate = int(s.si[core.SI_MISS_GATE])
         delay = float(s.sf[core.SF_DELAY])
+        # Lane-minutes are reported but not charged: the lanes are a fixed pool, so using them
+        # costs nothing extra (plan section 3).
         lane_cost = lane[CHECKIN] + lane[PASSPORT] + lane[SECURITY]   # boarding is not staffed
-        total = (W_WAIT * wait.sum() + W_LANE * lane_cost
-                 + W_MISS * (miss_ci + miss_gate) + W_DELAY * delay)
+        total = W_WAIT * wait.sum() + W_MISS * (miss_ci + miss_gate) + W_DELAY * delay
         out = {
             "total": float(total),
             "wait": float(wait.sum()),
@@ -143,10 +141,7 @@ class Airport:
         """The cost a decision is judged on (the environments' reward, negated)."""
         c = self.costs()
         if kind == "checkin":
-            return c["wait_checkin"] + W_LANE * c["lanes_checkin"] + W_MISS * c["missed_checkin"]
-        if kind in ("passport", "security"):
-            return (c[f"wait_{kind}"] + W_LANE * c[f"lanes_{kind}"]
-                    + W_MISS * c["missed_upstream"])
+            return c["wait_checkin"] + W_MISS * c["missed_checkin"]
         if kind == "gate":
             cnt = self.s.f_cnt
             closed = self.s.f_phase == core.FP_CLOSED
@@ -202,16 +197,21 @@ def run_episode(scenario: Scenario, staffing: dict = None, gate=None, log: bool 
                 model: ModelParams = ModelParams()) -> Airport:
     """Runs one episode to the end.
 
-    @param staffing: policies by kind ("checkin", "passport", "security"), each with
-        act(features) -> open lanes; a kind left out keeps all its lanes open (current behaviour)
+    @param staffing: the check-in allocation policy under "checkin", with
+        act(features [slot, feature]) -> open lanes per slot; left out, every flight keeps the
+        default 3 pool lanes it was given when its check-in opened (current behaviour).
+        Passport control and security always have every lane open.
     @param gate: a policy with act(features) -> hold (bool); None closes every gate on time
     """
     staffing = staffing or {}
+    unknown = set(staffing) - {"checkin"}
+    if unknown:
+        raise ValueError(f"unknown staffing decisions {sorted(unknown)}: only the check-in "
+                         "allocation is decided (passport control and security stay all-open)")
     a = Airport(scenario, gate_external=gate is not None, log=log, model=model)
     step = model.decision_s
     t = 0.0 if staffing else math.inf
     ci = staffing.get("checkin")
-    stage_pols = [(UNIT_OF_KIND[k], staffing[k]) for k in ("passport", "security") if k in staffing]
     while True:
         status = a.run_until(t)
         if status == core.RUN_DONE:
@@ -224,8 +224,5 @@ def run_episode(scenario: Scenario, staffing: dict = None, gate=None, log: bool 
                 a.close(f)
             continue
         if ci is not None:
-            for g in a.checkin_groups():
-                a.set_open(g, ci.act(a.obs_checkin(g)))
-        for unit, pol in stage_pols:
-            a.set_open(unit, pol.act(a.obs_stage(unit)))
+            a.set_allocation(ci.act(a.obs_checkin_all()))
         t += step

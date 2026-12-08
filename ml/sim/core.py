@@ -3,10 +3,12 @@
 A time-ordered event heap, no threads, no real-time clock. It reproduces the passenger side of the
 C simulator (src/backend/stages) on the stochastic model of the iteration 1 plan:
 
-- Check-in (3 lanes per flight, open T-180 to T-60), passport control (6 shared lanes) and
-  security (4 shared lanes) are lanes with one server and a FIFO each (SRS-F-01). A passenger
-  joins the lane with the fewest passengers QUEUED, ignoring the one in service, ties to the
-  lowest index (router_policy_least_populated_lane()). Only lanes that are open take passengers.
+- Check-in (open T-180 to T-60) draws its 12 lanes (SDD-04) from one pool: each lane is assigned
+  to one flight and only that flight's passengers join it, and the assignment is the allocation
+  decision, changed every minute. Passport control (6 shared lanes) and security (4 shared
+  lanes) always have every lane open. A passenger joins the lane with the fewest passengers
+  QUEUED, ignoring the one in service, ties to the lowest index
+  (router_policy_least_populated_lane()). Only lanes that are open take passengers.
 - A check-in server that takes a passenger after T-60 sends it away: missed at check-in. A
   passenger in service at the deadline finishes (SDD-08).
 - Security clears a passenger into its flight's gate waiting area, or, once the gate has closed,
@@ -20,9 +22,11 @@ C simulator (src/backend/stages) on the stochastic model of the iteration 1 plan
 - The gate closes at T-15, or later when held (gate-hold decisions, one minute at a time, up to
   the maximum hold). A flight releases its check-in group and gate when its gate closes.
 
-Lane staffing: each staffing unit (a flight's check-in group, passport control, security) has an
-open count k. Lanes 0..k-1 of the unit take passengers; the others take none but serve what they
-hold, and close when they have drained. A lane costs while it is open or draining ("staffed").
+Lane staffing: passport control and security each have an open count k. Lanes 0..k-1 of the
+stage take passengers; the others take none but serve what they hold, and close when they have
+drained. A check-in lane that loses its assignment likewise serves what it holds, then returns
+to the pool. A lane is "staffed" while it is open or draining (reported, not charged: the lanes
+are a fixed pool, so using them costs nothing extra).
 
 State lives in one State jitclass of numpy arrays (scalars in the SF and SI arrays). Functions
 that take a jitclass cannot be cached on disk, so each process compiles the core once (about 20 s).
@@ -32,11 +36,11 @@ import numpy as np
 from numba import float64, int64, njit
 from numba.experimental import jitclass
 
-from .params import (BOARDING, CHECKIN, CHECKIN_LANES_PER_GROUP, GROUPS, LANE_BOARDING0,
-                     LANE_CHECKIN0, LANE_PASSPORT0, LANE_SECURITY0, LANES, P_BRD_OPEN,
-                     P_CI_CLOSE, P_CI_OPEN, P_GATE_CLOSE, P_LINEUP, P_MAX_HOLD, PASSPORT,
-                     PASSPORT_LANES, SECURITY, SECURITY_LANES, UNIT_PASSPORT, UNIT_SECURITY,
-                     UNITS)
+from .params import (BOARDING, CHECKIN, CHECKIN_LANES, DEFAULT_LANES_PER_FLIGHT, GROUPS,
+                     LANE_BOARDING0, LANE_CHECKIN0, LANE_PASSPORT0, LANE_SECURITY0, LANES,
+                     P_BRD_OPEN, P_CI_CLOSE, P_CI_OPEN, P_GATE_CLOSE, P_LINEUP, P_MAX_HOLD,
+                     PASSPORT, PASSPORT_LANES, SECURITY, SECURITY_LANES, UNIT_PASSPORT,
+                     UNIT_SECURITY, UNITS)
 
 INF = np.inf
 
@@ -113,6 +117,7 @@ _STATE_SPEC = [
     ("l_len", _I1),
     ("l_busy", _I1),          # passenger in service, -1 when idle
     ("l_open", _I1),          # 1 when it takes passengers
+    ("l_flight", _I1),        # check-in lanes: the flight the lane is assigned to, -1 unassigned
     ("l_wait", _F1),          # integral of queue length (passenger-seconds)
     ("l_staffed", _F1),       # integral of staffed time (lane-seconds)
     ("l_tlast", _F1),
@@ -157,8 +162,8 @@ def new_state(prm, f_T, f_N, f_pulls, p_flight, p_arr, p_svc, p_key, gate_extern
     for lane in range(LANES):
         if lane < LANE_PASSPORT0:
             l_stage[lane] = CHECKIN
-            l_unit[lane] = (lane - LANE_CHECKIN0) // CHECKIN_LANES_PER_GROUP
-            l_rank[lane] = (lane - LANE_CHECKIN0) % CHECKIN_LANES_PER_GROUP
+            l_unit[lane] = -1                   # pooled lanes: assignment is l_flight, not a unit
+            l_rank[lane] = 0
         elif lane < LANE_SECURITY0:
             l_stage[lane] = PASSPORT
             l_unit[lane] = UNIT_PASSPORT
@@ -172,8 +177,7 @@ def new_state(prm, f_T, f_N, f_pulls, p_flight, p_arr, p_svc, p_key, gate_extern
             l_unit[lane] = -1
             l_rank[lane] = 0
 
-    u_k = np.empty(UNITS, np.int64)
-    u_k[:GROUPS] = CHECKIN_LANES_PER_GROUP
+    u_k = np.zeros(UNITS, np.int64)
     u_k[UNIT_PASSPORT] = PASSPORT_LANES
     u_k[UNIT_SECURITY] = SECURITY_LANES
 
@@ -202,7 +206,8 @@ def new_state(prm, f_T, f_N, f_pulls, p_flight, p_arr, p_svc, p_key, gate_extern
         l_stage=l_stage, l_unit=l_unit, l_rank=l_rank,
         l_q=np.zeros((LANES, qcap), np.int64), l_head=np.zeros(LANES, np.int64),
         l_len=np.zeros(LANES, np.int64), l_busy=np.full(LANES, -1, np.int64),
-        l_open=l_open, l_wait=np.zeros(LANES), l_staffed=np.zeros(LANES),
+        l_open=l_open, l_flight=np.full(LANES, -1, np.int64),
+        l_wait=np.zeros(LANES), l_staffed=np.zeros(LANES),
         l_tlast=np.zeros(LANES), l_maxlen=np.zeros(LANES, np.int64),
         l_served=np.zeros(LANES, np.int64), l_wait_sum=np.zeros(LANES),
         u_k=u_k, g_flight=np.full(GROUPS, -1, np.int64),
@@ -323,8 +328,6 @@ def touch_all(s):
 
 @njit
 def _unit_lanes(unit):
-    if unit < GROUPS:
-        return LANE_CHECKIN0 + unit * CHECKIN_LANES_PER_GROUP, CHECKIN_LANES_PER_GROUP
     if unit == UNIT_PASSPORT:
         return LANE_PASSPORT0, PASSPORT_LANES
     return LANE_SECURITY0, SECURITY_LANES
@@ -357,7 +360,7 @@ def refresh_unit(s, unit):
 
 @njit
 def set_open(s, unit, k):
-    """Sets a staffing unit's open count (clamped to 1..lanes)."""
+    """Sets a shared stage's open count (clamped to 1..lanes)."""
     _, top = _unit_lanes(unit)
     if k < 1:
         k = 1
@@ -365,6 +368,70 @@ def set_open(s, unit, k):
         k = top
     s.u_k[unit] = k
     refresh_unit(s, unit)
+
+
+@njit
+def _release_idle(s):
+    """Returns closed, idle, empty check-in lanes to the pool."""
+    for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+        if (s.l_flight[lane] >= 0 and s.l_open[lane] == 0 and s.l_busy[lane] < 0
+                and s.l_len[lane] == 0):
+            touch(s, lane)
+            s.l_flight[lane] = -1
+
+
+@njit
+def set_allocation(s, counts):
+    """Sets how many pooled check-in lanes each group slot's flight has open: counts[g].
+
+    A flight in its check-in window keeps at least one lane. Shrinking closes the surplus lanes
+    (the busiest first); they keep their flight and drain what they hold, then return to the pool
+    here. Growing takes free pool lanes; a lane still draining cannot be taken mid-queue, so a
+    flight may briefly have fewer than asked and gets them at the next decision.
+    """
+    for g in range(GROUPS):
+        f = s.g_flight[g]
+        desired = 0
+        if f >= 0 and s.f_phase[f] == FP_CHECKIN:
+            desired = int(counts[g])
+            if desired < 1:
+                desired = 1
+            if desired > CHECKIN_LANES:
+                desired = CHECKIN_LANES
+        opened = 0
+        for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+            if s.l_flight[lane] == f and s.l_open[lane] == 1:
+                opened += 1
+        while opened > desired:
+            pick, pick_score = -1, -1
+            for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+                if s.l_flight[lane] == f and s.l_open[lane] == 1:
+                    score = 2 * s.l_len[lane] + (1 if s.l_busy[lane] >= 0 else 0)
+                    if score >= pick_score:
+                        pick, pick_score = lane, score
+            touch(s, pick)
+            s.l_open[pick] = 0
+            opened -= 1
+    _release_idle(s)
+    for g in range(GROUPS):
+        f = s.g_flight[g]
+        if f < 0 or s.f_phase[f] != FP_CHECKIN:
+            continue
+        desired = int(counts[g])
+        if desired < 1:
+            desired = 1
+        opened = 0
+        for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+            if s.l_flight[lane] == f and s.l_open[lane] == 1:
+                opened += 1
+        for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+            if opened >= desired:
+                break
+            if s.l_flight[lane] < 0:
+                touch(s, lane)
+                s.l_flight[lane] = f
+                s.l_open[lane] = 1
+                opened += 1
 
 
 # ---------------------------------------------------------------------------------------------
@@ -495,13 +562,40 @@ def _service_end(s, lane):
 
 
 @njit
+def _route_checkin(s, f, p):
+    """The flight's least-queued open pool lane. A flight mid-window always has an open lane (the
+    allocation keeps at least one); the fallbacks cover the minute between a flight's check-in
+    opening and the next allocation decision."""
+    best, best_len = -1, 0
+    for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+        if (s.l_flight[lane] == f and s.l_open[lane] == 1
+                and (best < 0 or s.l_len[lane] < best_len)):
+            best, best_len = lane, s.l_len[lane]
+    if best < 0:
+        _release_idle(s)
+        for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+            if s.l_flight[lane] < 0:
+                touch(s, lane)
+                s.l_flight[lane] = f
+                s.l_open[lane] = 1
+                best = lane
+                break
+    if best < 0:
+        for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+            if s.l_flight[lane] == f and (best < 0 or s.l_len[lane] < best_len):
+                best, best_len = lane, s.l_len[lane]
+    if best < 0:
+        best = LANE_CHECKIN0        # unreachable while the pool has a lane to give
+    _enqueue(s, best, p)
+
+
+@njit
 def _arrive(s, p):
     f = s.p_flight[p]
-    g = s.f_group[f]
     s.f_cnt[f, FC_ARRIVED] += 1
     s.f_loc[f, LOC_CHECKIN] += 1
     log(s, LG_ARRIVE, p, f, -1)
-    _route(s, LANE_CHECKIN0 + g * CHECKIN_LANES_PER_GROUP, CHECKIN_LANES_PER_GROUP, p)
+    _route_checkin(s, f, p)
 
 
 @njit
@@ -528,8 +622,16 @@ def _activate(s, f):
     s.g_flight[g] = f
     s.f_group[f] = g
     s.f_phase[f] = FP_CHECKIN
-    s.u_k[g] = CHECKIN_LANES_PER_GROUP
-    refresh_unit(s, g)
+    _release_idle(s)
+    given = 0
+    for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+        if given >= DEFAULT_LANES_PER_FLIGHT:
+            break
+        if s.l_flight[lane] < 0:
+            touch(s, lane)
+            s.l_flight[lane] = f
+            s.l_open[lane] = 1
+            given += 1
     log(s, LG_CHECKIN_OPEN, -1, f, -1)
 
 
@@ -656,7 +758,10 @@ def run_until(s, t_stop):
             _activate(s, arg)
         elif ev == EV_CI_CLOSE:
             s.f_phase[arg] = FP_CI_CLOSED
-            refresh_unit(s, s.f_group[arg])
+            for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+                if s.l_flight[lane] == arg and s.l_open[lane] == 1:
+                    touch(s, lane)
+                    s.l_open[lane] = 0
             log(s, LG_CHECKIN_CLOSE, -1, arg, -1)
         elif ev == EV_LINEUP:
             _lineup(s, arg)
@@ -689,14 +794,18 @@ def _profile_mass(prof, T, a, b):
 
 
 @njit
-def unit_counts(s, unit, out):
-    """queue length, busy servers, open lanes, staffed lanes of a unit, into out[0:4]."""
-    first, count = _unit_lanes(unit)
+def obs_checkin(s, prof, g, out):
+    """Features of group slot @p g's flight (see features.CHECKIN_FEATURES): the counts over the
+    pool lanes assigned to it, its deadline and profile, then whether it is in its check-in
+    window (the slots a policy allocates lanes to)."""
+    f = s.g_flight[g]
     q = 0
     busy = 0
     opened = 0
     staffed = 0
-    for lane in range(first, first + count):
+    for lane in range(LANE_CHECKIN0, LANE_PASSPORT0):
+        if f < 0 or s.l_flight[lane] != f:
+            continue
         q += s.l_len[lane]
         if s.l_busy[lane] >= 0:
             busy += 1
@@ -708,16 +817,9 @@ def unit_counts(s, unit, out):
     out[1] = busy
     out[2] = opened
     out[3] = staffed
-
-
-@njit
-def obs_checkin(s, prof, g, out):
-    """Features of check-in group @p g (see features.CHECKIN_FEATURES)."""
-    unit_counts(s, g, out)
-    f = s.g_flight[g]
     now = s.sf[SF_NOW]
     if f < 0:
-        for i in range(4, 9):
+        for i in range(4, 10):
             out[i] = 0.0
         return
     T = s.f_T[f]
@@ -727,44 +829,7 @@ def obs_checkin(s, prof, g, out):
     out[6] = n * _profile_mass(prof, T, now, now + 600.0)
     out[7] = n * _profile_mass(prof, T, now, now + 1800.0)
     out[8] = n
-
-
-@njit
-def obs_stage(s, prof, unit, out):
-    """Features of passport control or security (see features.STAGE_FEATURES)."""
-    unit_counts(s, unit, out)
-    now = s.sf[SF_NOW]
-    tmp = np.zeros(4)
-    up_busy = 0.0
-    up_q = 0.0
-    if unit == UNIT_PASSPORT:
-        for g in range(GROUPS):
-            unit_counts(s, g, tmp)
-            up_q += tmp[0]
-            up_busy += tmp[1]
-    else:
-        unit_counts(s, UNIT_PASSPORT, tmp)
-        up_q = tmp[0]
-        up_busy = tmp[1]
-    out[4] = up_busy
-    out[5] = up_q
-    urgent = 0.0
-    nearest = 240.0
-    expected = 0.0
-    for f in range(s.si[SI_NFLIGHTS]):
-        if s.f_phase[f] == FP_WAITING or s.f_phase[f] == FP_CLOSED:
-            continue
-        here = s.f_loc[f, LOC_PASSPORT] if unit == UNIT_PASSPORT else s.f_loc[f, LOC_SECURITY]
-        to_close = (s.f_T[f] - s.prm[P_GATE_CLOSE] + 60.0 * s.f_cnt[f, FC_HOLD] - now) / 60.0
-        if here > 0:
-            if to_close < 30.0:
-                urgent += here
-            if to_close < nearest:
-                nearest = max(to_close, 0.0)
-        expected += s.f_N[f] * _profile_mass(prof, s.f_T[f], now, now + 900.0)
-    out[6] = urgent
-    out[7] = nearest
-    out[8] = expected
+    out[9] = 1.0 if s.f_phase[f] == FP_CHECKIN else 0.0
 
 
 @njit

@@ -1,16 +1,19 @@
-"""Training of a staffing policy (milestone M2): policy search, DQN or PPO on one stage.
+"""Training of a check-in allocation policy (milestone M2): policy search, DQN or PPO.
 
-  python -m ml.train.staffing --stage passport --method ppo --seed 0 [--steps 2000000]
+  python -m ml.train.staffing --method ppo --seed 0 [--steps 2000000]
 
-Stages: checkin (CheckinStaffingEnv), passport and security (StageStaffingEnv). Every method gets
-the same budget of environment steps (plan section 5); the learning curve (cost on 20 validation
-scenarios against steps) is recorded along the way, and the final policy is evaluated on the 200
-validation scenarios as a whole-scenario policy, like the baselines (ml.eval.baselines). Writes
-result.json (and model.zip for DQN and PPO) to ml/runs/staffing/<stage>/<method>/<tag>/seed<k>.
+The decision (plan section 4.1) is the split of the 12-lane check-in pool among the flights in
+their check-in windows, every minute. Every method decides through the same allocator
+(ml.policies.baselines.allocate): policy search scores each flight exp(b + w . x), quantised to a
+priority level 0..2 like the SB3 actions. Every method gets the same budget of environment steps
+(plan section 5); the learning curve (cost on 20 validation scenarios against steps) is recorded
+along the way, and the final policy is evaluated on the 200 validation scenarios as a
+whole-scenario policy, like the baselines (ml.eval.baselines). Writes result.json (and model.zip
+for DQN and PPO) to ml/runs/staffing/checkin/<method>/<tag>/seed<k>.
 
 Methods and their default hyperparameters (one trial; tuning trials get other --tag values):
-  cem   cross-entropy policy search over LinearStaffing (10 parameters): population 24, elite
-        6, 2 episodes per candidate on common seeds, start at "all lanes open"
+  cem   cross-entropy policy search over LinearAllocation (11 parameters): population 24, elite
+        6, 2 episodes per candidate on common seeds, start at equal priorities
   dqn   stable-baselines3 DQN, network 64-64, replay 200k, learning starts 20k, batch 128,
         gamma 0.995, target update 2000, exploration 30 % of the budget down to 2 %
   ppo   stable-baselines3 PPO, network 64-64, 8 environments x 1024 steps, batch 256, 10
@@ -23,50 +26,54 @@ import time
 
 import numpy as np
 
-from ..policies.baselines import LANES_OF
-from ..policies.learned import LinearStaffing, NetworkPolicy
-from ..sim.envs import CheckinStaffingEnv, StageStaffingEnv
+from ..policies.baselines import encode_levels
+from ..policies.learned import LinearAllocation, NetworkPolicy
+from ..sim.envs import CheckinAllocationEnv
+from ..sim.features import SCALES
+from ..sim.params import GROUPS
 from ..sim.seeds import TRAIN
 from .common import Curve, final_eval, run_dir, write_result
 
+DECISION = "checkin"
 REWARD_SCALE = 0.1
 CURVE_POINTS = 20
 
 
-def make_env(stage: str):
-    if stage == "checkin":
-        return CheckinStaffingEnv(seeds=TRAIN)
-    return StageStaffingEnv(stage, seeds=TRAIN)
+def make_env():
+    return CheckinAllocationEnv(seeds=TRAIN)
 
 
-def train_cem(stage, seed, steps, curve, pop=24, elite=6, episodes=2):
-    lanes = LANES_OF[stage]
-    env = make_env(stage)
-    dim = 1 + env.observation_space.shape[0]
+def _raw(obs):
+    """Scaled flat env observation -> raw features [slot, feature]."""
+    scale = np.tile(SCALES[DECISION], GROUPS)
+    return (np.asarray(obs, dtype=np.float64) * scale).reshape(GROUPS, -1)
+
+
+def train_cem(seed, steps, curve, pop=24, elite=6, episodes=2):
+    env = make_env()
+    dim = 1 + SCALES[DECISION].shape[0]
     rng = np.random.default_rng(seed)
     mean = np.zeros(dim)
-    mean[0] = lanes                     # start from the current behaviour
     std = np.ones(dim)
-    std[0] = lanes / 2.0
     used = 0
     every = max(steps // CURVE_POINTS, 1)
     next_eval = 0
     iteration = 0
     while used < steps:
         if used >= next_eval:
-            curve.add(used, LinearStaffing(stage, mean))
+            curve.add(used, LinearAllocation(mean))
             next_eval += every
         cand = mean + std * rng.standard_normal((pop, dim))
         ep_seeds = [int(x) for x in rng.integers(0, 2**31 - 1, size=episodes)]
         scores = np.zeros(pop)
         for i, c in enumerate(cand):
+            policy = LinearAllocation(c)
             total = 0.0
             for es in ep_seeds:
                 obs, _ = env.reset(seed=es)   # the same scenario for every candidate
                 done = False
                 while not done:
-                    k = min(max(round(c[0] + float(np.dot(c[1:], obs))), 1), lanes)
-                    obs, r, done, _, _ = env.step(k - 1)
+                    obs, r, done, _, _ = env.step(encode_levels(policy.levels(_raw(obs))))
                     total += r
                     used += 1
             scores[i] = total / episodes
@@ -75,9 +82,9 @@ def train_cem(stage, seed, steps, curve, pop=24, elite=6, episodes=2):
         floor = 0.5 * max(0.0, 1.0 - used / steps) + 0.02   # extra noise, decaying
         std = cand[best].std(axis=0) + floor
         iteration += 1
-    curve.add(used, LinearStaffing(stage, mean))
-    return LinearStaffing(stage, mean), {"params": mean.tolist(), "iterations": iteration,
-                                         "steps_used": used}
+    curve.add(used, LinearAllocation(mean))
+    return LinearAllocation(mean), {"params": mean.tolist(), "iterations": iteration,
+                                    "steps_used": used}
 
 
 # Checkpoint every ~200k timesteps (25k callback calls: 1 env for DQN, 8 for PPO): long runs
@@ -98,7 +105,7 @@ def _latest_checkpoint(out):
     return best, best_steps
 
 
-def train_sb3(stage, method, seed, steps, curve, out):
+def train_sb3(method, seed, steps, curve, out):
     import os
 
     import torch
@@ -117,12 +124,12 @@ def train_sb3(stage, method, seed, steps, curve, out):
 
         def _on_step(self) -> bool:
             if self.num_timesteps >= self.next:
-                curve.add(self.num_timesteps, NetworkPolicy(stage, self.model))
+                curve.add(self.num_timesteps, NetworkPolicy(DECISION, self.model))
                 self.next += self.every
             return True
 
     def env_fn():
-        return TransformReward(make_env(stage), lambda r: r * REWARD_SCALE)
+        return TransformReward(make_env(), lambda r: r * REWARD_SCALE)
 
     net = dict(net_arch=[64, 64])
     checkpoint, checkpoint_steps = _latest_checkpoint(out)
@@ -162,16 +169,16 @@ def train_sb3(stage, method, seed, steps, curve, out):
     if remaining > 0:
         model.learn(total_timesteps=remaining, callback=callbacks,
                     reset_num_timesteps=reset)
-    curve.add(model.num_timesteps, NetworkPolicy(stage, model))
+    curve.add(model.num_timesteps, NetworkPolicy(DECISION, model))
     model.save(f"{out}/model.zip")
     hp["net_arch"] = [64, 64]
     hp["reward_scale"] = REWARD_SCALE
-    return NetworkPolicy(stage, model), {"hyperparameters": hp, "steps_used": model.num_timesteps}
+    return NetworkPolicy(DECISION, model), {"hyperparameters": hp,
+                                            "steps_used": model.num_timesteps}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--stage", choices=("checkin", "passport", "security"), required=True)
     ap.add_argument("--method", choices=("cem", "dqn", "ppo"), required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=2_000_000)
@@ -179,20 +186,20 @@ def main(argv=None):
     ap.add_argument("--out", default="ml/runs")
     args = ap.parse_args(argv)
 
-    out = run_dir(f"{args.out}/staffing", args.stage, args.method, args.seed, args.tag)
-    curve = Curve(args.stage)
+    out = run_dir(f"{args.out}/staffing", DECISION, args.method, args.seed, args.tag)
+    curve = Curve(DECISION)
     started = time.time()
     if args.method == "cem":
-        policy, extra = train_cem(args.stage, args.seed, args.steps, curve)
+        policy, extra = train_cem(args.seed, args.steps, curve)
     else:
-        policy, extra = train_sb3(args.stage, args.method, args.seed, args.steps, curve, out)
+        policy, extra = train_sb3(args.method, args.seed, args.steps, curve, out)
     train_s = time.time() - started - curve.eval_time
-    final = final_eval(args.stage, policy)
-    result = {"decision": args.stage, "method": args.method, "seed": args.seed, "tag": args.tag,
+    final = final_eval(DECISION, policy)
+    result = {"decision": DECISION, "method": args.method, "seed": args.seed, "tag": args.tag,
               "budget_steps": args.steps, "train_seconds": round(train_s, 1),
               "curve": curve.points, "final": final, **extra}
     write_result(out, result)
-    print(f"done: {args.stage} {args.method} seed {args.seed}: validation cost "
+    print(f"done: {DECISION} {args.method} seed {args.seed}: validation cost "
           f"{final['decision']:.1f}, {train_s:.0f} s of training", flush=True)
 
 

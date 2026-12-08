@@ -1,9 +1,10 @@
 """Evaluation of policies on seed sets: costs per seed, in parallel, and paired comparisons.
 
-A staffing policy is evaluated on whole scenarios, deciding for every unit of its kind (every
-active check-in group, or the shared stage) while the other kinds keep all lanes open and gates
-close on time; a gate policy decides every flight's gate while all lanes stay open. The cost a
-decision is judged on is Airport.decision_cost(); the full breakdown is kept as well.
+A check-in allocation policy is evaluated on whole scenarios, splitting the lane pool among the
+flights in their check-in windows while passport control and security keep all lanes open and
+gates close on time; a gate policy decides every flight's gate while the check-in allocation
+stays at the default. The cost a decision is judged on is Airport.decision_cost(); the full
+breakdown is kept as well.
 """
 
 import os
@@ -15,7 +16,7 @@ from ..sim.airport import run_episode
 from ..sim.params import ModelParams
 from ..sim.scenario import make
 
-DECISIONS = ("checkin", "passport", "security", "gate")
+DECISIONS = ("checkin", "gate")
 
 
 def episode(decision: str, policy, seed: int, kind: str,

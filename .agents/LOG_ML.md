@@ -5,6 +5,40 @@ separate from `LOG.md` and `LOG_GUI.md` so that branches do not conflict on one 
 
 ---
 
+## 2026-12-08 — Staffing corrected to check-in allocation; aircraft model set up
+
+The staffing decision as first implemented was the wrong problem (plan sections 4.1, 10.8): the
+airport's 12 check-in lanes are a fixed pool allocated dynamically among the active flights
+(SDD-04), a flight may hold more than 3 lanes, and holding lanes back was never the decision.
+Passport-control and security staffing are dropped as decisions (all lanes always open), and the
+lane-minute cost term is removed from the cost unit. The earlier Kaggle staffing sweep (and the
+M1 staffing report) are superseded; gate hold is unaffected and its numbers reproduce exactly.
+
+- **Surrogate:** check-in lanes are pool lanes with a flight assignment (`l_flight` in core.py);
+  `set_allocation` closes surplus lanes (they drain, then return to the pool) and assigns free
+  ones, minimum 1 per flight in its window. A flight opening check-in still gets the default 3
+  lanes, so a no-policy episode is unchanged. No `W_LANE` anywhere; lane-minutes still reported.
+- **Decision surface:** one whole-scenario allocation env (action = per-slot priority levels
+  0..2, one shared `allocate()` mapping levels/weights to counts for every method), allocation
+  baselines (StaticThree = current behaviour, EarliestClose, LongestQueue, RequiredRate), CEM
+  over a per-flight scoring rule, DQN/PPO unchanged in shape. `StageStaffingEnv`, Threshold and
+  Erlang-C are deleted, with their tests. Training/launcher now run checkin allocation only
+  (15 runs) plus gate hold (15).
+- **First numbers under the corrected model** (validation, nominal): StaticThree 2712,
+  RequiredRate 1125, LongestQueue 1528, EarliestClose 1995 passenger-minutes/scenario; heavy:
+  RequiredRate 4285 vs static 7051 (quick 20-seed run). The static split wastes the pool whenever
+  fewer than four flights are active. Full report regenerated: `docs/ml/results/m1-baselines.*`.
+- **Aircraft setup** (`ml/sim/aircraft.py`): the finalised iteration-2 parameters (separations
+  100/120 s, ROT means 55/90 s, taxi-in 6.2 min, pushback 2 min + taxi-out 8 min, exponential
+  caps as in aircraft.md section 4) and arrival schedule generation (8 per 6 h, separation-
+  respecting, gate groups rotated), with tests. Plan section 8 rewritten: the runway-ordering
+  env still needs a bank/contention scenario before it can learn anything.
+
+Verification: 73 unit tests pass locally (`~/.venvs/airport-ml`, Python 3.12); baselines and
+speed reports regenerated; one short CEM allocation run completes and writes result.json.
+SB3 training paths are not re-run locally (no torch here); they keep the previous structure on
+the new env. The allocation rerun on Kaggle is still to do.
+
 ## 2026-12-07 — M1: surrogate, environments, baselines, speed, calibration; training launched
 
 Milestone M1 implemented under `ml/` (layout of plan section 9); 46 unit tests pass. Results in

@@ -21,7 +21,7 @@ Run every command from the repository root with the root on `PYTHONPATH` (`PYTHO
 | `python -m ml.eval.speed` | Surrogate speed: `docs/ml/results/m1-speed.md` |
 | `python -m ml.eval.calibrate RUN.csv ...` | Calibration against C event logs ([event-log.md](../docs/ml/event-log.md)); `--self-test` checks the script on surrogate logs |
 | `python -m ml.train.launch` | All M2/M3 training runs (5 learner seeds per method), resumable; results in `ml/runs/` (not committed) |
-| `python -m ml.train.staffing --stage passport --method ppo --seed 0` | One staffing run (`cem`, `dqn`, `ppo`; `checkin`, `passport`, `security`) |
+| `python -m ml.train.staffing --method ppo --seed 0` | One check-in allocation run (`cem`, `dqn`, `ppo`) |
 | `python -m ml.train.gate --method dp --seed 0` | One gate-hold run (`search`, `qlearning`, `dp`) |
 
 ## Layout
@@ -29,9 +29,10 @@ Run every command from the repository root with the root on `PYTHONPATH` (`PYTHO
 ```
 sim/        the surrogate: params, scenario (all random draws, per seed), core (numba
             discrete-event simulation), airport (costs, metrics, event log, episode runner),
-            features, envs (gymnasium), seeds
-policies/   baselines (current behaviour, threshold, Erlang-C, gate baselines) and the policy
-            forms of the learned methods
+            features, envs (gymnasium), aircraft (finalised iteration-2 parameters and the
+            arrival schedule generation), seeds
+policies/   baselines (current behaviour, the allocation baselines and allocator, gate
+            baselines) and the policy forms of the learned methods
 eval/       evaluation and paired comparison, baselines report, speed, calibration
 train/      training scripts and the launcher
 tests/      unit tests

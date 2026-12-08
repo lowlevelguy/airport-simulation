@@ -10,41 +10,48 @@ from ml.sim.airport import run_episode
 from ml.sim.scenario import make
 
 
-def test_erlang_c_known_values():
-    assert B.erlang_c(1, 0.5) == pytest.approx(0.5)            # M/M/1: P(wait) = rho
-    assert B.erlang_c(2, 1.0) == pytest.approx(1.0 / 3.0)
-    assert B.erlang_c(3, 3.0) == 1.0                            # overloaded
-    assert B.erlang_c(4, 0.0) == 0.0
-
-
-def stage_features(queue=0.0, open_=6, upstream_busy=0.0):
-    x = np.zeros(9)
-    x[0] = queue
-    x[2] = open_
-    x[4] = upstream_busy
+def checkin_features(queue=(0.0,) * 4, to_close=(60.0,) * 4, to_arrive=(0.0,) * 4, active=(1, 1, 0, 0)):
+    x = np.zeros((4, 10))
+    x[:, B.Q] = queue
+    x[:, B.TO_CLOSE] = to_close
+    x[:, B.TO_ARRIVE] = to_arrive
+    x[:, B.ACTIVE] = active
     return x
 
 
-def test_erlang_c_staffing_grows_with_load_and_backlog():
-    pol = B.ErlangC("passport", target_min=3.0, max_prob=0.1, clear_min=15.0)
-    ks = [pol.act(stage_features(upstream_busy=b)) for b in range(0, 13)]
-    assert ks == sorted(ks) and ks[0] == 1 and ks[-1] == 6
-    assert pol.act(stage_features(queue=60, upstream_busy=2)) > pol.act(stage_features(
-        upstream_busy=2))
+def test_allocate_splits_the_pool_with_a_minimum_for_every_active_flight():
+    counts = B.allocate([1.0, 1.0, 0.0, 0.0], [True, True, False, False])
+    assert counts.sum() == 12 and (counts[2:] == 0).all() and (counts[:2] >= 1).all()
+    counts = B.allocate([0.0, 0.0, 0.0, 0.0], [True, True, True, True])
+    assert counts.tolist() == [3, 3, 3, 3]                  # all-zero weights: equal split
+    assert B.allocate([1.0] * 4, [False] * 4).sum() == 0   # nobody active: pool untouched
 
 
-def test_threshold_has_hysteresis():
-    pol = B.Threshold("checkin", high=3.0, low=1.0)
-    x = np.zeros(9)
-    x[2] = 2
-    x[0] = 7                    # 3.5 per lane: open one more
-    assert pol.act(x) == 3
-    x[0] = 4                    # 2 per lane: keep
-    assert pol.act(x) == 2
-    x[0] = 1                    # 0.5 per lane: close one
-    assert pol.act(x) == 1
-    with pytest.raises(ValueError):
-        B.Threshold("checkin", 1.0, 1.0)
+def test_allocate_follows_the_weights():
+    counts = B.allocate([3.0, 1.0, 0.0, 0.0], [True, True, False, False])
+    assert counts[0] > counts[1] >= 1
+    counts = B.allocate([100.0, 1.0, 0.0, 0.0], [True, True, False, False])
+    assert counts[0] > 3 and counts[1] == 1                 # one flight may take most of the pool
+
+
+def test_static_three_is_the_current_behaviour():
+    assert B.StaticThree().act(checkin_features()).tolist() == [3, 3, 0, 0]
+
+
+def test_required_rate_prefers_the_flight_that_is_falling_behind_its_deadline():
+    pol = B.RequiredRate()
+    even = pol.act(checkin_features(queue=(10, 10, 0, 0), to_close=(60, 60, 60, 60)))
+    urgent = pol.act(checkin_features(queue=(10, 10, 0, 0), to_close=(10, 60, 60, 60)))
+    assert even[0] == even[1]
+    assert urgent[0] > urgent[1]
+    assert B.LongestQueue().act(checkin_features(queue=(20, 5, 0, 0)))[0] > B.LongestQueue().act(
+        checkin_features(queue=(20, 5, 0, 0)))[1]
+    assert B.EarliestClose().act(checkin_features(to_close=(5, 50, 60, 60)))[0] > 3
+
+
+def test_levels_round_trip():
+    for action in range(81):
+        assert B.encode_levels(B.decode_levels(action)) == action
 
 
 def test_gate_baselines():
@@ -67,7 +74,7 @@ def test_paired_ci_brackets_the_mean_difference():
 
 
 def test_parallel_and_serial_evaluation_agree():
-    jobs = [("passport", B.AllOpen("passport"), range(1000, 1004), "nominal"),
+    jobs = [("checkin", B.StaticThree(), range(1000, 1004), "nominal"),
             ("gate", B.RemainingHold(3), range(1000, 1004), "heavy")]
     serial = evaluate_many(jobs, workers=1)
     parallel = evaluate_many(jobs, workers=2, chunk=1)

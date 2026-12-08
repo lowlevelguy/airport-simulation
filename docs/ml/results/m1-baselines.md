@@ -2,76 +2,35 @@
 
 Validation seeds 1000 to 1199 (200 scenarios per kind); the test seeds are not used. Costs are in passenger-minutes per scenario (plan section 3): the cost the decision is judged on, its mean and standard deviation, and the paired difference to the current behaviour with its bootstrap 95 % interval (negative is better). Baselines were tuned on the nominal validation seeds, so their nominal numbers are optimistic; M2 and M3 report on the test seeds.
 
-Regenerate with `python -m ml.eval.baselines` (took 662 s here).
+Regenerate with `python -m ml.eval.baselines` (took 60 s here).
 
-## Check-in staffing (per flight group, 3 lanes)
+## Check-in allocation (12-lane pool split among the active flights)
 
 Tuning (nominal, best of each family):
 
-- `AllOpen()`: 5679.3
-- `Threshold(high=0.75, low=0.5)`: 5055.3
-- `ErlangC(target=20 min, p=0.95, clear=5 min)`: 5243.8
+- `StaticThree()`: 2712.1
+- `EarliestClose()`: 1995.3
+- `LongestQueue()`: 1528.2
+- `RequiredRate()`: 1125.4
 
 | Policy | Scenario | Cost | Std | vs current [95 % CI] | wait_checkin | lanes_checkin | missed_checkin |
 | --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
-| `AllOpen()` | nominal | 5679.3 | 1013.0 | — | 2229.7 | 2967.2 | 8.0 |
-| `AllOpen()` | heavy | 10596.7 | 1387.6 | — | 5461.7 | 3334.7 | 30.0 |
-| `AllOpen()` | light | 2362.0 | 322.5 | — | 639.7 | 1622.1 | 1.7 |
-| `AllOpen()` | robust | 7900.2 | 1707.5 | — | 3562.5 | 3002.1 | 22.3 |
-| `Threshold(high=0.75, low=0.5)` | nominal | 5055.3 | 1032.6 | -624.1 [-650.5, -596.9] | 2370.9 | 2174.9 | 8.5 |
-| `Threshold(high=0.75, low=0.5)` | heavy | 10395.6 | 1412.9 | -201.0 [-245.1, -155.9] | 5694.1 | 2803.5 | 31.6 |
-| `Threshold(high=0.75, low=0.5)` | light | 1896.8 | 324.4 | -465.3 [-480.2, -449.8] | 704.6 | 1085.9 | 1.8 |
-| `Threshold(high=0.75, low=0.5)` | robust | 7462.0 | 1739.0 | -438.2 [-474.6, -401.6] | 3697.4 | 2368.6 | 23.3 |
-| `ErlangC(target=20 min, p=0.95, clear=5 min)` | nominal | 5243.8 | 1053.9 | -435.5 [-449.6, -421.5] | 2238.2 | 2509.4 | 8.3 |
-| `ErlangC(target=20 min, p=0.95, clear=5 min)` | heavy | 10434.7 | 1391.0 | -162.0 [-167.1, -156.7] | 5463.3 | 3157.4 | 30.2 |
-| `ErlangC(target=20 min, p=0.95, clear=5 min)` | light | 2019.2 | 316.3 | -342.8 [-353.0, -332.2] | 647.7 | 1262.3 | 1.8 |
-| `ErlangC(target=20 min, p=0.95, clear=5 min)` | robust | 7552.1 | 1743.1 | -348.1 [-360.3, -335.7] | 3570.2 | 2634.3 | 22.5 |
-
-## Passport control staffing (6 lanes)
-
-Tuning (nominal, best of each family):
-
-- `AllOpen()`: 3664.6
-- `Threshold(high=0.75, low=0.5)`: 2242.7
-- `ErlangC(target=1 min, p=0.9, clear=15 min)`: 2363.5
-
-| Policy | Scenario | Cost | Std | vs current [95 % CI] | wait_passport | lanes_passport | missed_upstream |
-| --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
-| `AllOpen()` | nominal | 3664.6 | 173.3 | — | 648.8 | 3015.8 | 0.0 |
-| `AllOpen()` | heavy | 5067.4 | 670.7 | — | 1975.5 | 3090.4 | 0.0 |
-| `AllOpen()` | light | 3097.6 | 187.9 | — | 236.8 | 2860.8 | 0.0 |
-| `AllOpen()` | robust | 3806.8 | 195.3 | — | 791.1 | 3015.7 | 0.0 |
-| `Threshold(high=0.75, low=0.5)` | nominal | 2242.7 | 265.5 | -1421.9 [-1441.6, -1401.8] | 779.3 | 1463.4 | 0.0 |
-| `Threshold(high=0.75, low=0.5)` | heavy | 3963.2 | 713.0 | -1104.2 [-1122.9, -1084.7] | 2121.5 | 1841.1 | 0.0 |
-| `Threshold(high=0.75, low=0.5)` | light | 1123.1 | 145.6 | -1974.6 [-1992.5, -1956.6] | 291.7 | 831.4 | 0.0 |
-| `Threshold(high=0.75, low=0.5)` | robust | 2555.2 | 293.3 | -1251.6 [-1272.4, -1230.4] | 925.7 | 1629.6 | 0.0 |
-| `ErlangC(target=1 min, p=0.9, clear=15 min)` | nominal | 2363.5 | 255.9 | -1301.2 [-1319.6, -1282.1] | 775.1 | 1588.4 | 0.0 |
-| `ErlangC(target=1 min, p=0.9, clear=15 min)` | heavy | 4002.5 | 684.8 | -1064.9 [-1078.7, -1051.2] | 2055.5 | 1945.4 | 0.0 |
-| `ErlangC(target=1 min, p=0.9, clear=15 min)` | light | 1207.8 | 148.7 | -1889.8 [-1906.7, -1872.7] | 313.9 | 893.9 | 0.0 |
-| `ErlangC(target=1 min, p=0.9, clear=15 min)` | robust | 2689.9 | 283.1 | -1116.9 [-1135.4, -1097.2] | 921.0 | 1768.8 | 0.0 |
-
-## Security staffing (4 lanes, sanity check)
-
-Tuning (nominal, best of each family):
-
-- `AllOpen()`: 2036.9
-- `Threshold(high=2, low=1)`: 557.8
-- `ErlangC(target=1 min, p=0.6, clear=2 min)`: 554.1
-
-| Policy | Scenario | Cost | Std | vs current [95 % CI] | wait_security | lanes_security | missed_upstream |
-| --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
-| `AllOpen()` | nominal | 2036.9 | 68.8 | — | 26.3 | 2010.5 | 0.0 |
-| `AllOpen()` | heavy | 2111.4 | 11.7 | — | 49.6 | 2060.3 | 0.0 |
-| `AllOpen()` | light | 1913.8 | 108.5 | — | 6.7 | 1907.2 | 0.0 |
-| `AllOpen()` | robust | 2044.0 | 69.2 | — | 33.5 | 2010.5 | 0.0 |
-| `Threshold(high=2, low=1)` | nominal | 557.8 | 25.7 | -1479.1 [-1486.0, -1472.0] | 48.6 | 509.2 | 0.0 |
-| `Threshold(high=2, low=1)` | heavy | 656.3 | 25.2 | -1455.0 [-1457.5, -1452.5] | 120.0 | 534.8 | 0.0 |
-| `Threshold(high=2, low=1)` | light | 489.0 | 28.0 | -1424.8 [-1435.8, -1413.7] | 9.0 | 480.0 | 0.0 |
-| `Threshold(high=2, low=1)` | robust | 577.5 | 28.4 | -1466.5 [-1473.4, -1459.5] | 65.7 | 511.8 | 0.0 |
-| `ErlangC(target=1 min, p=0.6, clear=2 min)` | nominal | 554.1 | 25.7 | -1482.8 [-1489.7, -1475.7] | 48.6 | 505.5 | 0.0 |
-| `ErlangC(target=1 min, p=0.6, clear=2 min)` | heavy | 647.0 | 23.3 | -1464.3 [-1466.5, -1462.1] | 107.9 | 537.6 | 0.0 |
-| `ErlangC(target=1 min, p=0.6, clear=2 min)` | light | 485.9 | 28.0 | -1427.9 [-1438.9, -1416.9] | 9.1 | 476.8 | 0.0 |
-| `ErlangC(target=1 min, p=0.6, clear=2 min)` | robust | 572.8 | 27.9 | -1471.2 [-1478.1, -1464.2] | 64.5 | 508.2 | 0.0 |
+| `StaticThree()` | nominal | 2712.1 | 908.8 | — | 2229.7 | 2967.2 | 8.0 |
+| `StaticThree()` | heavy | 7262.0 | 1377.9 | — | 5461.7 | 3334.7 | 30.0 |
+| `StaticThree()` | light | 739.9 | 213.3 | — | 639.7 | 1622.1 | 1.7 |
+| `StaticThree()` | robust | 4898.1 | 1607.7 | — | 3562.5 | 3002.1 | 22.3 |
+| `EarliestClose()` | nominal | 1995.3 | 740.9 | -716.8 [-818.7, -618.7] | 1736.1 | 5478.0 | 4.3 |
+| `EarliestClose()` | heavy | 8970.3 | 1499.0 | +1708.3 [+1543.3, +1870.8] | 6123.0 | 5600.5 | 47.5 |
+| `EarliestClose()` | light | 513.6 | 114.7 | -226.3 [-248.7, -205.0] | 437.1 | 5177.7 | 1.3 |
+| `EarliestClose()` | robust | 3199.3 | 1326.5 | -1698.8 [-1873.3, -1530.0] | 2647.6 | 5480.2 | 9.2 |
+| `LongestQueue()` | nominal | 1528.2 | 875.5 | -1183.9 [-1327.4, -1034.9] | 1278.6 | 5449.1 | 4.2 |
+| `LongestQueue()` | heavy | 5875.7 | 2737.9 | -1386.3 [-1760.3, -990.0] | 4710.5 | 5582.4 | 19.4 |
+| `LongestQueue()` | light | 514.0 | 161.5 | -225.9 [-251.3, -200.4] | 445.9 | 5175.4 | 1.1 |
+| `LongestQueue()` | robust | 2249.0 | 1307.1 | -2649.1 [-2891.6, -2403.6] | 1838.0 | 5456.1 | 6.8 |
+| `RequiredRate()` | nominal | 1125.4 | 225.8 | -1586.7 [-1694.0, -1481.4] | 960.1 | 5468.8 | 2.8 |
+| `RequiredRate()` | heavy | 4141.5 | 1240.9 | -3120.5 [-3278.1, -2966.1] | 3497.4 | 5595.9 | 10.7 |
+| `RequiredRate()` | light | 462.3 | 94.2 | -277.6 [-301.0, -255.5] | 402.6 | 5174.6 | 1.0 |
+| `RequiredRate()` | robust | 1483.6 | 339.0 | -3414.5 [-3609.3, -3223.1] | 1266.1 | 5470.5 | 3.6 |
 
 ## Gate hold (maximum 10 minutes)
 

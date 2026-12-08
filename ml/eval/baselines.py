@@ -22,14 +22,10 @@ from ..sim.scenario import KINDS
 from ..sim.seeds import VALIDATION
 from .evaluate import DECISIONS, column, evaluate_many, paired_ci
 
-TITLES = {"checkin": "Check-in staffing (per flight group, 3 lanes)",
-          "passport": "Passport control staffing (6 lanes)",
-          "security": "Security staffing (4 lanes, sanity check)",
+TITLES = {"checkin": "Check-in allocation (12-lane pool split among the active flights)",
           "gate": "Gate hold (maximum 10 minutes)"}
 COMPONENTS = {
     "checkin": ("wait_checkin", "lanes_checkin", "missed_checkin"),
-    "passport": ("wait_passport", "lanes_passport", "missed_upstream"),
-    "security": ("wait_security", "lanes_security", "missed_upstream"),
     "gate": ("missed_gate", "delay", "boarded"),
 }
 
@@ -39,7 +35,7 @@ def family(policy) -> str:
 
 
 def grid(decision: str) -> list:
-    return B.gate_grid() if decision == "gate" else B.staffing_grid(decision)
+    return B.gate_grid() if decision == "gate" else B.checkin_grid()
 
 
 def main(argv=None):
